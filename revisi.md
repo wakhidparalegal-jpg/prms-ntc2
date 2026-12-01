@@ -1,3 +1,3 @@
 # DRAFT REVISI (SUDAH DITERAPKAN)
 
-Revisi v2.3 (Penambahan keterangan `Developed by : Wakhid K` di bagian bawah sidebar desktop pada `gas/index.html`) telah diterapkan dan disinkronkan ke Zona Bawah `prd.md`.
+Revisi v2.4 (Penyelarasan input login Next.js `LoginView.tsx` dan `/api/auth/login` agar menerima `User` non-email seperti `ADMIN` maupun email) telah diterapkan, divalidasi, dan disinkronkan ke Zona Bawah `prd.md`.

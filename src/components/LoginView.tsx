@@ -31,7 +31,7 @@ export function LoginView({
     setErrorMsg("");
 
     if (!email.trim() || !password) {
-      setErrorMsg("Email dan password wajib diisi.");
+      setErrorMsg("User dan password wajib diisi.");
       return;
     }
 
@@ -115,7 +115,7 @@ export function LoginView({
             Masuk ke Sistem PRMS
           </h2>
           <p className="mt-1 text-sm text-slate-400">
-            Gunakan akun email yang terdaftar oleh Administrator pabrik.
+            Gunakan akun user atau email yang terdaftar oleh Administrator pabrik.
           </p>
 
           {errorMsg && (
@@ -127,17 +127,17 @@ export function LoginView({
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Email Pengguna
+                User / Email Pengguna
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                 <input
-                  type="email"
+                  type="text"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@prms.id"
+                  placeholder="ADMIN atau admin@prms.id"
                   className="mes-input pl-10"
-                  autoComplete="email"
+                  autoComplete="username"
                   required
                 />
               </div>
@@ -195,8 +195,9 @@ export function LoginView({
             </p>
             <p className="mt-1">
               Akun awal Admin: <code className="text-blue-400">admin@prms.id</code>{" "}
-              / <code className="text-blue-400">Admin@123</code> (segera ubah
-              password setelah login pertama via User Management).
+              (atau <code className="text-blue-400">ADMIN</code> setelah{" "}
+              <code className="text-slate-300">resetAkunAdmin()</code>) /{" "}
+              <code className="text-blue-400">Admin@123</code>.
             </p>
           </div>
         </div>

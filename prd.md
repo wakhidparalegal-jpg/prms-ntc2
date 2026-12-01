@@ -199,6 +199,8 @@ ZONA BAWAH: MASTER CONTEXT & LOGIKA SISTEM TERKINI (LIVING CONTEXT)
 - **Compliance:** `(UploadedWorkingDays / TotalRequiredWorkingDays) * 100`, mempertimbangkan `RequiredDays` per GL dan pengecualian `HOLIDAY` di `ReportSchedules`. Bila hari wajib upload = `0` (hari Minggu/libur atau belum ada hari kerja aktif), nilai compliance mengembalikan `0%` (bukan `100%`) agar grafik & metrik tidak menampilkan capaian palsu saat belum ada input.
 
 ## Log Pembaruan Resmi
+- **v2.4 (Penyelarasan Input Login Next.js/Vercel dengan Username/Email Backend):**
+  - **Frontend (`src/components/LoginView.tsx` & `src/app/api/auth/login/route.ts`):** Mengubah input login dari `type="email"` menjadi `type="text"` (`User / Email Pengguna`, placeholder `ADMIN atau admin@prms.id`, `autoComplete="username"`) beserta pesan validasi agar dapat menerima username non-email seperti `ADMIN` hasil `resetAkunAdmin()` maupun alamat email standar.
 - **v2.3 (Label Kredit Pengembang di Footer Sidebar):**
   - **Shell (`gas/index.html`):** Menambahkan keterangan `Developed by : Wakhid K` pada bagian bawah sidebar desktop.
 - **v2.2 (Sinkronisasi Foto Google Drive Terhapus & Standar Ukuran Maksimal 1 MB + Auto-Kompresi):**

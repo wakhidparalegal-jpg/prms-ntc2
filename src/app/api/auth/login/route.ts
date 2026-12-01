@@ -11,7 +11,7 @@ export async function POST(req: Request) {
 
     if (!email || !password) {
       return NextResponse.json(
-        { ok: false, error: "Email dan password wajib diisi." },
+        { ok: false, error: "User dan password wajib diisi." },
         { status: 400 }
       );
     }
