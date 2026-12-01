@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #070b14;
+    color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0b1120;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #1e2d4a;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #2563eb;
+  }
+}
+
+@layer components {
+  .mes-card {
+    @apply rounded-xl border border-industrial-border bg-industrial-card/90 shadow-mes backdrop-blur-sm transition-all duration-200;
+  }
+
+  .mes-card-interactive {
+    @apply mes-card hover:border-blue-500/50 hover:shadow-glow;
+  }
+
+  .mes-input {
+    @apply w-full rounded-lg border border-industrial-border bg-industrial-surface px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none transition-all duration-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .mes-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-all duration-200 hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .mes-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-industrial-border bg-industrial-elevated px-4 py-2.5 text-sm font-medium text-slate-200 transition-all duration-200 hover:border-slate-500 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .mes-btn-emerald {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition-all duration-200 hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .mes-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600/90 px-4 py-2.5 text-sm font-medium text-white transition-all duration-200 hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .mes-table-wrap {
+    @apply w-full overflow-x-auto rounded-xl border border-industrial-border bg-industrial-surface/70;
+  }
+
+  /* Fluid Table Typography agar tabel padat & terbaca utuh di HP tanpa terpotong */
+  .mes-table {
+    @apply w-full border-collapse text-left text-[11px] sm:text-xs md:text-sm;
+  }
+
+  .mes-table th {
+    @apply border-b border-industrial-border bg-industrial-elevated/80 px-2.5 py-3 font-semibold uppercase tracking-wider text-slate-300 sm:px-4;
+  }
+
+  .mes-table td {
+    @apply border-b border-industrial-border/60 px-2.5 py-3 align-middle text-slate-200 sm:px-4;
+  }
+
+  .mes-table tbody tr {
+    @apply transition-colors duration-150 hover:bg-blue-950/25;
+  }
+}

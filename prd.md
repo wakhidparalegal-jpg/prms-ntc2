@@ -1,0 +1,245 @@
+# PRODUCT REQUIREMENTS DOCUMENT (PRD)
+# PRODUCTION REPORT MONITORING SYSTEM (PRMS)
+
+================================================================================
+ZONA ATAS: SPESIFIKASI KEBUTUHAN PRODUK (BLUEPRINT AWAL)
+================================================================================
+
+## 1. Nama Projek & Problem Statement
+- **Nama Aplikasi:** PRODUCTION REPORT MONITORING SYSTEM (PRMS)
+- **Masalah yang Diselesaikan:**
+  Pada operasional manufaktur harian, pelaporan aktivitas produksi berbasis foto dari masing-masing Group Leader (GL) sering tersebar di chat/grup pesan, sulit dilacak siapa yang sudah/belum mengirim laporan sesuai batas waktu shift, rawan duplikasi atau foto tidak terstruktur, serta sulit dihitung tingkat kepatuhannya (*compliance*) secara objektif berdasarkan hari kerja wajib dan jadwal shift.
+- **Solusi:**
+  Membangun sistem web berstandar **Enterprise Manufacturing Execution System (MES)** untuk mengunggah, mengarsipkan foto secara terstruktur otomatis di Google Drive, memonitor kepatuhan upload harian secara *real-time* (auto-sync), menghitung analitik kepatuhan berbasis hari kerja & kalender libur, serta menyediakan kontrol akses berbasis peran (*Role-Based Access Control*).
+
+---
+
+## 2. Peran Pengguna (User Roles & Hak Akses)
+1. **ADMIN**
+   - Akses penuh ke seluruh 8 menu.
+   - Mengelola master data Group Leader, Department, Production Area, Shift, Jadwal Wajib Upload, Hari Libur, dan Batas Waktu (Deadline) per shift.
+   - Mengelola akun pengguna (`User Management`), membuat/menonaktifkan akun, dan mengatur role.
+   - Melihat, mengunduh, memfilter, dan mengekspor seluruh laporan (Excel & PDF) serta melihat `AuditLogs`.
+2. **MANAGEMENT**
+   - Mengakses Dashboard, Report Monitoring, Report History, Compliance Analytics, dan ringkasan harian.
+   - Melihat dan mengunduh foto laporan serta mengekspor laporan (Excel & PDF).
+   - **Dibatasi:** Tidak dapat menghapus data laporan, tidak dapat mengubah master GL/User/Settings.
+3. **GROUP LEADER (GL)**
+   - Login menggunakan akun masing-masing yang terhubung ke data `GL_ID`.
+   - Mengunggah foto laporan produksi milik sendiri pada halaman **Upload Production Report** (termasuk menambah foto susulan pada tanggal laporan yang sama).
+   - Melihat status kepatuhan pribadi, notifikasi pengingat pribadi, dan riwayat laporan miliknya sendiri.
+   - **Isolasi Ketat:** Tidak dapat melihat, mengubah, atau mengunduh laporan milik GL lain, serta tidak dapat mengakses menu manajemen admin.
+
+---
+
+## 3. Arsitektur & Lingkungan Kerja
+- **Arsitektur Pilihan:** **Hybrid Enterprise Web App (Monorepo Terstruktur)**
+  1. **Frontend & Server Proxy (Vercel — Next.js App Router + TypeScript):**
+     - Framework: Next.js (App Router) + React + TypeScript.
+     - Styling & UI: Tailwind CSS + komponen bergaya Shadcn UI + Lucide React Icons + font **Inter** / **Poppins**.
+     - Charts: **Recharts** (interaktif & responsif).
+     - Export: Library Excel (`.xlsx`) dan PDF (`.pdf`) di frontend berdasarkan data terverifikasi dari backend.
+     - Server API Proxy (`/api/gas`): Meneruskan request frontend ke Google Apps Script Web App menggunakan environment variable (`GAS_WEBAPP_URL` dan `GAS_API_SECRET`) sehingga bebas hambatan CORS, bebas batasan iframe sandbox Google, dan kredensial backend terlindungi.
+     - Klien In-Memory Caching + Optimistic UI & Invalidasi otomatis saat mutasi agar perpindahan menu instan (0 detik) namun tetap menyediakan tombol manual **Refresh Data** serta polling sinkronisasi otomatis untuk Dashboard.
+  2. **Backend, Database & Cloud Storage (Google Apps Script + Google Sheets + Google Drive):**
+     - `setup.gs`: Inisialisasi & *Safe Migration* 11 tab Google Sheets (idempoten, non-destruktif, tanpa karakter `_` pada nama tab, serta conditional initial seed untuk 3 Shift, 1 akun Admin awal, dan pengaturan default saat sheet pertama kali dibuat).
+     - `code.gs`: Controller `doGet` / `doPost`, otentikasi hash SHA-256 + salt & session token, validasi RBAC per role, `LockService` anti-tabrakan penomoran ID, `SpreadsheetApp.flush()` setiap penulisan, `getDisplayValues()` untuk pembacaan bebas distorsi timezone (`Asia/Jakarta`), search/filter/pagination murni di backend, kalkulasi status & compliance otomatis, serta integrasi upload foto ke **Google Drive**.
+     - **Google Drive Storage Structure:**
+       ```text
+       PRODUCTION_REPORTS/
+       ├── GL_001_ACHMAD/
+       │   ├── 2026/
+       │   │   ├── 11_NOVEMBER/
+       │   │   │   ├── 30_NOVEMBER/
+       │   │   │   │   ├── IMG_001.jpg
+       │   │   │   │   └── IMG_002.jpg
+       │   │   └── 12_DECEMBER/
+       ├── GL_002_BUDI/
+       │   └── 2026/
+       │       └── 11_NOVEMBER/
+       ```
+       - Foto disimpan sebagai file asli di Google Drive (bukan Base64 di database).
+       - Database (`ReportImages`) hanya menyimpan `FileId`, `StoragePath`, `FileName`, `FileSize`, dan endpoint akses aman terotorisasi (`/api/image?fileId=...` atau URL Drive terkontrol sesuai role).
+
+---
+
+## 4. Alur Kerja Aplikasi (User Flow)
+1. **Login & Otentikasi:**
+   - User membuka aplikasi -> masuk ke halaman Login -> verifikasi email/username & password terhadap sheet `Users` (hash SHA-256 + salt) -> mendapatkan Session Token & profil role (`ADMIN` / `MANAGEMENT` / `GROUP LEADER`) + `glId` terkait -> diarahkan ke halaman sesuai role (Dashboard untuk Admin/Management, Dashboard Pribadi / Upload untuk GL).
+2. **Setup Awal & Master Data (Admin):**
+   - Admin mengelola `Departments`, `ProductionAreas`, `Shifts` (beserta jam mulai, jam selesai, dan batas deadline upload per shift), `GroupLeaders` (CRUD + jadwal hari wajib upload per GL), kalender hari libur di `Settings`, serta akun user di `UserManagement`.
+3. **Upload Production Report (GL / Admin):**
+   - Form otomatis mengisi **Tanggal Laporan** (default hari ini `Asia/Jakarta`), nama GL (otomatis terkunci jika login sebagai GL), Area/Department, Shift, dan **Kategori Laporan** (`Progress Produksi`, `Safety/5S`, `Quality/Problem`).
+   - User drag-and-drop atau pilih beberapa foto (`JPG`, `JPEG`, `PNG`, `WEBP`, maks **5 MB/foto**, ukuran asli tanpa kompresi).
+   - Preview grid muncul sebelum upload; user dapat menghapus atau mengganti foto sebelum klik Simpan.
+   - **Pencegahan Duplikasi & Foto Susulan:** Backend mengecek apakah sudah ada laporan untuk `(gl_id, report_date, shift_id, category)`. Jika belum ada, backend membuat record `ProductionReports` baru dengan ID sekuensial (`RPT-YYYYMMDD-XXX`). Jika sudah ada, sistem memberi informasi bahwa laporan hari/shift tersebut sudah tercatat dan otomatis **melampirkan foto susulan** ke folder tanggal & record laporan yang sama (tanpa menduplikasi header laporan).
+   - Upload foto dikirim dalam antrean berurutan ke `code.gs` dengan indikator progress bar per foto agar stabil terhadap limit Google Apps Script.
+   - Waktu server dicatat otomatis (`UploadedAt`), status laporan langsung dievaluasi terhadap deadline shift menjadi **`DONE`** atau **`LATE`**, notifikasi & `AuditLogs` dicatat, dan cache Dashboard otomatis di-invalidate.
+4. **Monitoring, Analitik & Arsip:**
+   - **Dashboard:** Menampilkan 6 Summary Cards, 5 grafik Recharts dari data riil, dan tabel status GL (`HIJAU/DONE`, `MERAH/PENDING`, `KUNING/LATE atau SEBAGIAN`), dengan auto-refresh berkala.
+   - **Report Monitoring:** Memilih tanggal di kalender atau filter Bulan/Tahun, Department, Shift, dan GL; melihat detail foto modal (`View Detail`); serta Export ke **Excel (.xlsx)** dan **PDF**.
+   - **Compliance Analytics:** Menghitung kepatuhan per GL berdasarkan **hari kerja wajib** sesuai jadwal GL dikurangi hari libur di kalender, menampilkan peringkat, Highest/Lowest/Average, grafik batang/garis, dan indikator (`EXCELLENT`, `GOOD`, `WARNING`, `POOR`).
+   - **Report History:** Pencarian & filter arsip di backend (pagination Limit & Offset), preview gambar, download foto, lihat detail, dan export.
+
+---
+
+## 5. Desain Basis Data (11 Tab Google Sheets — Tanpa Karakter `_`)
+Seluruh tab menggunakan penamaan PascalCase tanpa underscore (`_`) dan pembacaan berbasis indeks kolom (`COL`).
+
+| No | Nama Tab Sheet | Deskripsi & Relasi Utama | Kolom Baku (Urutan Indeks `0..N`) | Contoh Data |
+|---|---|---|---|---|
+| 1 | `Users` | Akun login & role | `UserId`, `Email`, `FullName`, `PasswordHash`, `Salt`, `Role`, `GlId`, `IsActive`, `CreatedAt`, `LastLoginAt` | `USR-001`, `admin@prms.id`, `Administrator`, `<hash>`, `<salt>`, `ADMIN`, ``, `TRUE`, `2026-11-30 08:00:00`, `` |
+| 2 | `GroupLeaders` | Master Group Leader | `GlId`, `EmployeeId`, `GlCode`, `FullName`, `DepartmentId`, `AreaId`, `ShiftId`, `Email`, `RequiredDays`, `IsActive`, `CreatedAt` | `GL-001`, `EMP-1024`, `GL_001_ACHMAD`, `Achmad`, `DEPT-01`, `AREA-01`, `SHF-01`, `achmad@pabrik.id`, `MON,TUE,WED,THU,FRI,SAT`, `TRUE`, `2026-11-30 08:00:00` |
+| 3 | `Departments` | Master Departemen | `DepartmentId`, `Code`, `Name`, `Description`, `IsActive` | `DEPT-01`, `PROD`, `Production`, `Departemen Produksi Utama`, `TRUE` |
+| 4 | `ProductionAreas` | Master Area Produksi (FK: `DepartmentId`) | `AreaId`, `DepartmentId`, `Code`, `Name`, `IsActive` | `AREA-01`, `DEPT-01`, `WLD`, `Welding`, `TRUE` |
+| 5 | `Shifts` | Master Shift & Batas Deadline | `ShiftId`, `ShiftCode`, `ShiftName`, `StartTime`, `EndTime`, `DeadlineTime`, `GraceMinutes`, `IsActive` | `SHF-01`, `1`, `Shift 1`, `07:00`, `15:00`, `16:00`, `0`, `TRUE` |
+| 6 | `ReportSchedules` | Jadwal Wajib & Kalender Hari Libur | `ScheduleId`, `ScheduleType`, `TargetDate`, `GlId`, `ShiftId`, `IsWorkingDay`, `CustomDeadline`, `Notes` | `SCH-20261130-001`, `HOLIDAY`, `2026-12-25`, ``, ``, `FALSE`, ``, `Hari Raya Natal` |
+| 7 | `ProductionReports` | Header Laporan Produksi (FK: `GlId`, `DepartmentId`, `AreaId`, `ShiftId`) | `ReportId`, `GlId`, `DepartmentId`, `AreaId`, `ShiftId`, `ReportDate`, `Category`, `Description`, `Status`, `PhotoCount`, `CreatedAt`, `UploadedAt`, `UpdatedBy` | `RPT-20261130-001`, `GL-001`, `DEPT-01`, `AREA-01`, `SHF-01`, `2026-11-30`, `Progress Produksi`, `Line welding berjalan normal`, `DONE`, `3`, `2026-11-30 14:20:00`, `2026-11-30 14:22:10`, `USR-002` |
+| 8 | `ReportImages` | Metadata Foto Drive (FK: `ReportId`, `GlId`) | `ImageId`, `ReportId`, `GlId`, `DriveFileId`, `StoragePath`, `FileName`, `MimeType`, `FileSize`, `UploadedAt` | `IMG-20261130-001`, `RPT-20261130-001`, `GL-001`, `1AbC...`, `PRODUCTION_REPORTS/GL_001_ACHMAD/2026/11_NOVEMBER/30_NOVEMBER/IMG_001.jpg`, `IMG_001.jpg`, `image/jpeg`, `1420500`, `2026-11-30 14:22:10` |
+| 9 | `ComplianceRecords` | Rekap Kepatuhan Bulanan/Periode per GL (FK: `GlId`) | `ComplianceId`, `GlId`, `PeriodMonth`, `RequiredDays`, `UploadedDays`, `LateDays`, `CompliancePct`, `Rating`, `CalculatedAt` | `CMP-202611-001`, `GL-001`, `2026-11`, `26`, `24`, `2`, `92.31`, `GOOD`, `2026-11-30 18:00:00` |
+| 10 | `Notifications` | Notifikasi GL & Ringkasan Management | `NotificationId`, `TargetUserId`, `TargetGlId`, `TargetRole`, `Title`, `Message`, `Type`, `IsRead`, `RelatedDate`, `CreatedAt` | `NTF-20261130-001`, ``, `GL-001`, `GROUP LEADER`, `Pengingat Laporan Shift 1`, `Laporan tanggal 2026-11-30 belum diunggah.`, `WARNING`, `FALSE`, `2026-11-30`, `2026-11-30 16:05:00` |
+| 11 | `AuditLogs` | Jejak Aktivitas Penting | `AuditId`, `UserId`, `UserEmail`, `UserRole`, `Action`, `TargetModule`, `TargetId`, `Details`, `CreatedAt` | `AUD-20261130-001`, `USR-001`, `admin@prms.id`, `ADMIN`, `CREATE_REPORT`, `ProductionReports`, `RPT-20261130-001`, `Upload 3 foto oleh Achmad`, `2026-11-30 14:22:10` |
+
+---
+
+## 6. Aturan Validasi & Logika Khusus
+1. **Penomoran Kode Unik Otomatis (Anti-Tabrakan):**
+   - Format standar: `RPT-YYYYMMDD-XXX`, `IMG-YYYYMMDD-XXX`, `GL-XXX`, `USR-XXX`, `AUD-YYYYMMDD-XXX`, `NTF-YYYYMMDD-XXX`, `SCH-YYYYMMDD-XXX`.
+   - Dihitung di backend dengan memindai `MAX + 1` pada periode berjalan (bukan `rowCount + 1`) dan dilindungi `LockService.getScriptLock()`.
+2. **Validasi File Upload:**
+   - Tipe diizinkan: `image/jpeg`, `image/jpg`, `image/png`, `image/webp`.
+   - Ukuran maksimal: **5 MB per file** (ukuran asli tanpa kompresi, sesuai pilihan pengguna).
+   - Validasi form wajib: Tanggal, GL, Department/Area, Shift, Kategori (`Progress Produksi`, `Safety/5S`, `Quality/Problem`), minimal 1 foto, dan Keterangan tidak boleh kosong.
+3. **Aturan Status Otomatis (`DONE`, `LATE`, `PENDING`, `PARTIAL`):**
+   - **HIJAU (`DONE`):** GL memiliki minimal 1 laporan terunggah pada tanggal & shift wajib sebelum/tepat pada `DeadlineTime` shift tersebut.
+   - **KUNING (`LATE` / Upload Sebagian):** GL sudah upload tetapi melewati `DeadlineTime` shift, atau baru mengunggah sebagian jika ada catatan revisi/susulan yang ditandai belum lengkap.
+   - **MERAH (`PENDING`):** GL belum mengunggah laporan sama sekali pada tanggal & shift wajib tersebut (termasuk saat melewati batas waktu, sistem memicu notifikasi pengingat otomatis).
+4. **Formula Compliance (Berbasis Hari Kerja & Jadwal Wajib):**
+   - Hari wajib dihitung dari tanggal mulai sampai akhir periode **hanya pada hari yang termasuk `RequiredDays` milik GL** (default misal Senin–Sabtu atau sesuai pengaturan per GL) **dikurangi** hari yang ditandai `HOLIDAY` (`IsWorkingDay = FALSE`) di `ReportSchedules`.
+   - Rumus:
+     $$\text{Compliance (\%)} = \left(\frac{\text{Jumlah Hari Wajib Dimana GL Upload}}{\text{Total Hari Wajib Upload pada Periode}}\right) \times 100\%$$
+   - Indikator:
+     - `95.00% – 100.00%` = **EXCELLENT**
+     - `90.00% – 94.99%` = **GOOD**
+     - `80.00% – 89.99%` = **WARNING**
+     - `< 80.00%` = **POOR**
+5. **Keamanan & Akses Gambar:**
+   - Password di-hash dengan `SHA-256 + random salt` di backend; tidak pernah disimpan plain text.
+   - Token sesi diverifikasi pada setiap pemanggilan API.
+   - Group Leader hanya dapat membaca record dan membuka gambar yang `GlId`-nya cocok dengan `GlId` akun login miliknya.
+   - Akses gambar Drive disajikan melalui proxy Next.js (`/api/image`) yang memvalidasi sesi & role pengguna sebelum mengalirkan file dari Google Drive/Apps Script.
+
+---
+
+## 7. Rencana Antarmuka & Desain (Anti-AI Enterprise MES)
+- **Palet Warna:**
+  - Background utama: Deep Industrial Charcoal / Dark Navy (`#0B1120`, `#111827`, `#1E293B`).
+  - Aksen primer: Electric Blue (`#2563EB` / `#3B82F6`).
+  - Aksen status sukses: Industrial Emerald Green (`#10B981`), Warning Amber (`#F59E0B`), Critical Red (`#EF4444`).
+  - Tipografi utama: Putih bersih (`#F8FAFC`) dan Slate abu-abu terbaca (`#94A3B8`) dengan font **Inter** & **Poppins**.
+- **Navigasi & Responsivitas:**
+  - Desktop/Tablet: Sidebar kiri tetap (8 menu utama) + top header status sinkronisasi, notifikasi lonceng, dan profil user.
+  - Smartphone (Mobile-Friendly): Bilah navigasi bawah berisi menu inti + tombol drawer/menu **"Lainnya"** di sebelah kanan untuk sisa menu.
+- **Tata Letak:**
+  - **Dashboard:** 6 Summary Cards dalam Grid responsif 3 kolom (desktop) / 2 kolom (mobile), 5 grafik Recharts (Daily Upload Compliance, Monthly Upload Compliance, Perbandingan Kepatuhan per GL, Tren Upload Harian, Donat Perbandingan GL Sudah vs Belum Upload), dan tabel Status Monitoring GL dengan badge warna & teks utuh anti-potong.
+  - **Upload Production Report:** Dropzone drag & drop, antrean upload dengan progress bar per foto, preview thumbnail, ganti/hapus sebelum simpan, dan info otomatis jika laporan hari tersebut sudah ada (mode tambah foto susulan).
+  - **Report Monitoring:** Pemilih tanggal/kalender interaktif + filter Department, Shift, GL + tabel monitoring + tombol View Detail (lightbox foto) + tombol Export Excel & PDF.
+  - **Compliance Analytics:** Kartu Highest/Lowest/Average, grafik batang & garis tren harian/bulanan, serta tabel ranking dengan badge indikator.
+  - **Group Leader Management, Report History, User Management, Settings:** Tabel dengan pencarian & pagination di backend, modal CRUD modern, pengaturan shift deadline & kalender libur, serta toast/modal kustom (tanpa `alert`/`confirm` bawaan browser).
+
+---
+
+## 8. Kriteria Pengujian (Checklist Verifikasi User)
+- [ ] Menjalankan `setup.gs` di Google Apps Script berhasil membuat 11 tab sheet dan folder `PRODUCTION_REPORTS` di Google Drive tanpa error.
+- [ ] Login sebagai `ADMIN`, `MANAGEMENT`, dan `GROUP LEADER` memunculkan menu dan hak akses yang berbeda sesuai role.
+- [ ] Mengunggah 2+ foto (`JPG/PNG/WEBP`, maks 5 MB) oleh GL membuat folder `PRODUCTION_REPORTS/GL_XXX_NAMA/YYYY/MM_BULAN/DD_BULAN/IMG_XXX.ext` di Google Drive dan menyimpan metadata ke `ProductionReports` & `ReportImages`.
+- [ ] Mengunggah ulang pada tanggal/shift/kategori yang sama tidak menduplikasi baris laporan melainkan menambahkan foto susulan.
+- [ ] Dashboard otomatis memperbarui jumlah GL sudah/belum upload, jumlah foto, persentase compliance, dan 5 grafik dari data riil Google Sheets.
+- [ ] Report Monitoring dapat memfilter per tanggal, area, shift, GL, membuka foto detail, dan mengekspor Excel (.xlsx) & PDF.
+- [ ] Compliance Analytics menghitung persentase sesuai jumlah hari kerja wajib (mengabaikan hari libur di Settings).
+- [ ] GL tidak dapat melihat atau mengakses laporan milik GL lain.
+
+================================================================================
+ZONA BAWAH: MASTER CONTEXT & LOGIKA SISTEM TERKINI (LIVING CONTEXT)
+================================================================================
+
+## Status Arsitektur & Lingkungan Aktif
+- **Arsitektur Aktif Utama:** **Full Google Apps Script Modular Web App** (`gas/setup.gs`, `gas/code.gs`, `gas/index.html`, `gas/styles.html`, `gas/app.html`) berjalan langsung dari URL Web App Google Apps Script (`.../exec`).
+- **Database & Cloud Storage:** Google Sheets (11 tab tanpa underscore `_`) + Google Drive (`PRODUCTION_REPORTS/GL_XXX_NAMA/YYYY/MM_BULAN/DD_BULAN/IMG_XXX.ext`).
+- **Komunikasi & Keamanan:** `google.script.run` (`apiLogin`, `apiVerifySession`, `apiLogout`, `apiCall`) dengan token sesi `CacheService`, hash `SHA-256 + Salt`. Mode akses default tanpa login (`PUBLIC_GL`) langsung masuk ke **Upload Production Report** dan diizinkan memanggil endpoint operasional/upload saja; seluruh endpoint manajemen, pengaturan (`Settings`), `Users`, `AuditLogs`, `Unduh ZIP`, dan `Hapus Laporan` wajib memiliki token sesi `ADMIN`.
+- **Arsitektur Zero-Loading & Caching:** `doGet()` menyuntikkan *Server-Side Bootstrap Data* (`window.__PRMS_BOOTSTRAP__`) yang di-cache via `CacheService.getScriptCache()` dengan versi otomatis (`PRMS_DATA_VER`, prefix `PRMS_V3_`) dan *per-execution memoization* (`REQ_SS_CACHE_`, `REQ_ROWS_CACHE_`). Frontend memakai *Stale-While-Revalidate* (`STATE.cache` + `localStorage` `prms_swr_v3_`), *Warmup Bundle* (`getWarmupBundle`), *Optimistic UI* untuk semua aksi CRUD & hapus laporan, *CacheStorage* (`prms-img-v2`) untuk foto Drive, serta *Background Upload Queue* non-blocking (`#bg-upload-pill`) sehingga navigasi & interaksi bebas layar loading pemblokir.
+- **Arsip Alternatif (Opsional):** Proyek Next.js (`src/`) tetap tersimpan jika sewaktu-waktu ingin deploy terpisah di Vercel.
+- **Zona Waktu Baku:** `Asia/Jakarta` (`yyyy-MM-dd HH:mm:ss` / `yyyy-MM-dd`).
+
+## Skema Kolom Database Terkini (0-Based Index Mapping)
+- `Users`: `[0:UserId, 1:Email, 2:FullName, 3:PasswordHash, 4:Salt, 5:Role, 6:GlId, 7:IsActive, 8:CreatedAt, 9:LastLoginAt]`
+- `GroupLeaders`: `[0:GlId, 1:EmployeeId, 2:GlCode, 3:FullName, 4:DepartmentId, 5:AreaId, 6:ShiftId, 7:Email, 8:RequiredDays, 9:IsActive, 10:CreatedAt]`
+- `Departments`: `[0:DepartmentId, 1:Code, 2:Name, 3:Description, 4:IsActive]`
+- `ProductionAreas`: `[0:AreaId, 1:DepartmentId, 2:Code, 3:Name, 4:IsActive]`
+- `Shifts`: `[0:ShiftId, 1:ShiftCode, 2:ShiftName, 3:StartTime, 4:EndTime, 5:DeadlineTime, 6:GraceMinutes, 7:IsActive]`
+- `ReportSchedules`: `[0:ScheduleId, 1:ScheduleType, 2:TargetDate, 3:GlId, 4:ShiftId, 5:IsWorkingDay, 6:CustomDeadline, 7:Notes]`
+- `ProductionReports`: `[0:ReportId, 1:GlId, 2:DepartmentId, 3:AreaId, 4:ShiftId, 5:ReportDate, 6:Category, 7:Description, 8:Status, 9:PhotoCount, 10:CreatedAt, 11:UploadedAt, 12:UpdatedBy]`
+- `ReportImages`: `[0:ImageId, 1:ReportId, 2:GlId, 3:DriveFileId, 4:StoragePath, 5:FileName, 6:MimeType, 7:FileSize, 8:UploadedAt]`
+- `ComplianceRecords`: `[0:ComplianceId, 1:GlId, 2:PeriodMonth, 3:RequiredDays, 4:UploadedDays, 5:LateDays, 6:CompliancePct, 7:Rating, 8:CalculatedAt]`
+- `Notifications`: `[0:NotificationId, 1:TargetUserId, 2:TargetGlId, 3:TargetRole, 4:Title, 5:Message, 6:Type, 7:IsRead, 8:RelatedDate, 9:CreatedAt]`
+- `AuditLogs`: `[0:AuditId, 1:UserId, 2:UserEmail, 3:UserRole, 4:Action, 5:TargetModule, 6:TargetId, 7:Details, 8:CreatedAt]`
+
+## Logika Bisnis & Formula Hitung Terkini
+- **Alur Masuk & Hak Akses Aplikasi (Mode GL Tanpa Login + Login Khusus Admin):**
+  - Saat aplikasi dibuka (`.../exec`), pengguna langsung masuk ke dalam aplikasi dalam mode **Group Leader (`PUBLIC_GL`)** tanpa layar login dan langsung diarahkan ke menu **Upload Production Report**.
+  - Pada mode `PUBLIC_GL`, menu yang tampil adalah **Dashboard**, **Upload Production Report** (dropdown Nama GL terbuka agar GL memilih namanya sendiri), **Report Monitoring**, **Report History**, dan **Compliance Analytics** (read-only tanpa tombol `Unduh ZIP` maupun `Hapus Laporan`).
+  - Tombol **Login Admin** tersedia di dalam aplikasi (header atas, footer sidebar desktop, dan drawer mobile) dan membuka modal login yang **hanya mengizinkan akun ber-role `ADMIN`** (`apiLogin` menolak role non-Admin).
+  - Menu **Settings** (beserta 5 sub-menunya: *Group Leader*, *Deadline & Shift*, *Kalender Libur & Jadwal*, *Department & Area*, *Audit Logs*), **Group Leader Management**, **User Management**, tombol **Unduh Hasil Upload (ZIP)**, dan tombol **Hapus Laporan** hanya muncul dan dapat dieksekusi setelah login sebagai `ADMIN`. Saat `Logout Admin`, aplikasi kembali ke mode `PUBLIC_GL`.
+- **Master Shift Aktif:** `SHF-01` (**Shift Blue**, kode `BLUE`) dan `SHF-02` (**Shift Red**, kode `RED`); tersedia fungsi migrasi non-destruktif `migrasiKeShiftBlueRed()` di `gas/setup.gs`. Tampilan UI menggunakan `shiftBadgeHtml()` yang membaca `shiftCode` dan `shiftName` agar **Shift Red** selalu berwarna merah (`.badge-shift-red`) dan **Shift Blue** berwarna biru (`.badge-shift-blue`) secara konsisten di semua modul (`Settings > Group Leader`, `Group Leader`, `Dashboard`, `Report Monitoring`, `Report History`, `Compliance Analytics`).
+- **Format Baku NIK Group Leader:** Seluruh NIK numerik dinormalisasi menjadi **5 digit dengan angka `0` di depan** (contoh: `544` -> `00544`, `4536` -> `04536`) melalui `normalizeNik_()` (`gas/code.gs`) & `normalizeNikClient()` (`gas/app.html`). Penulisan ke Google Sheets mengunci kolom `EmployeeId` sebagai Plain Text (`@`) sebelum `setValues()`, pembacaan Excel menggunakan `raw: false`, ekspor Excel menandai sel angka string dengan format `@`, dan tersedia fungsi migrasi `migrasiFormatNik5Digit()` di `gas/setup.gs`.
+- **Proteksi Penghapusan (Delete) Group Leader:** Penghapusan permanen GL (`crudGroupLeader` dengan `op: 'delete'`) dilindungi `LockService` dan hanya diizinkan jika GL belum memiliki riwayat laporan (`ProductionReports` / `ReportImages`) dan belum tertaut ke akun `Users`; jika masih ada relasi, sistem menolak hapus permanen dan mengarahkan admin memakai `Nonaktifkan`.
+- **Upload Foto (Form Ringkas):** Form upload hanya menampilkan input **Tanggal Laporan** dan **Nama Group Leader** (dikelompokkan dalam `<optgroup>` **Shift Blue** dan **Shift Red**) serta area upload foto (`JPG/JPEG/PNG/WEBP`, maks `1 MB/foto`; foto `> 1 MB` otomatis dikompresi di browser via Canvas hingga `<= 1 MB` sebelum upload, dengan batas keras `1 MB` di backend). `DepartmentId`, `AreaId`, dan `ShiftId` otomatis diambil backend dari master `GroupLeaders`; `Category` default `'Progress Produksi'`; `Description` default `'Foto Laporan Produksi'`. Pencegahan duplikasi & mode foto susulan mencocokkan `GlId + ReportDate`.
+- **Sinkronisasi Foto Google Drive:** `handleGetDriveImage_` menolak file yang hilang atau berstatus `isTrashed()`, dan frontend membersihkan entri `CacheStorage` (`prms-img-v2`) bila foto gagal dimuat/terhapus di Drive. Tersedia aksi Admin **Sinkronkan Foto Drive** (`syncDeletedDriveImages` & fungsi GAS `sinkronkanFotoDriveTerhapus()`) untuk membersihkan baris `ReportImages` yatim dan menyelaraskan `ProductionReports`.
+- **Status Evaluasi:** `DONE` (tepat waktu <= `DeadlineTime` + `GraceMinutes`), `LATE` (melewati deadline), `PENDING` (belum upload pada hari wajib).
+- **Compliance:** `(UploadedWorkingDays / TotalRequiredWorkingDays) * 100`, mempertimbangkan `RequiredDays` per GL dan pengecualian `HOLIDAY` di `ReportSchedules`. Bila hari wajib upload = `0` (hari Minggu/libur atau belum ada hari kerja aktif), nilai compliance mengembalikan `0%` (bukan `100%`) agar grafik & metrik tidak menampilkan capaian palsu saat belum ada input.
+
+## Log Pembaruan Resmi
+- **v2.3 (Label Kredit Pengembang di Footer Sidebar):**
+  - **Shell (`gas/index.html`):** Menambahkan keterangan `Developed by : Wakhid K` pada bagian bawah sidebar desktop.
+- **v2.2 (Sinkronisasi Foto Google Drive Terhapus & Standar Ukuran Maksimal 1 MB + Auto-Kompresi):**
+  - **Backend (`gas/code.gs`):** Menurunkan `MAX_IMAGE_BYTES` menjadi `1 * 1024 * 1024` (1 MB), menambahkan validasi `file.isTrashed()` & error `notFoundInDrive` di `handleGetDriveImage_`, menambahkan endpoint Admin `syncDeletedDriveImages` beserta fungsi GAS `sinkronkanFotoDriveTerhapus()` untuk membersihkan baris yatim `ReportImages` & `ProductionReports`, serta menaikkan prefix cache server ke `PRMS_V3_`.
+  - **Frontend (`gas/app.html`):** Menambahkan kompresi otomatis HTML5 Canvas (`compressImageToMaxBytes`) hingga `<= 1 MB`, menaikkan versi cache (`prms_swr_v3_` & `prms-img-v2`), membersihkan cache gambar otomatis saat file Drive hilang/dihapus, dan menambahkan tombol **Sinkronkan Foto Drive** (khusus `ADMIN`) di menu **Report Monitoring** dan **Report History**.
+  - **Arsip Next.js (`src/components/modules/UploadReportModule.tsx`):** Menyelaraskan `MAX_FILE_BYTES = 1 * 1024 * 1024` dan menambahkan auto-kompresi Canvas `<= 1 MB`.
+- **v2.1 (Perbaikan Nilai Fallback Compliance Hari Libur/Minggu Menjadi `0%`):**
+  - **Backend (`gas/code.gs`):** Mengubah nilai fallback saat `reqGLs === 0`, `requiredTodayCount === 0`, dan `reqCount === 0` dari `100` menjadi `0` pada `computeDailySeries_`, `handleGetDashboardData_`, dan `computeComplianceRange_`, serta menaikkan prefix cache server (`PRMS_V2_`) di `getServerCached_`/`setServerCached_` agar cache lama langsung ter-invalidasi.
+  - **Frontend (`gas/app.html`):** Menaikkan `STORAGE_PREFIX` ke `prms_swr_v2_` agar cache `localStorage` lama di browser klien tidak lagi menampilkan batang `100%` usang.
+- **v2.0 (Arsitektur Zero-Loading, Server Bootstrap, SWR Cache, Optimistic UI & Background Upload):**
+  - **Backend (`gas/code.gs`):** Menambahkan *per-execution memoization* (`REQ_SS_CACHE_`, `REQ_ROWS_CACHE_`), cache server berversi (`CacheService.getScriptCache()` via `PRMS_DATA_VER` dengan invalidasi otomatis di `dispatchAction_` saat mutasi), penyuntikan *bootstrap data* langsung saat `doGet()` (`getInitialBootstrapJson_()`), dan endpoint gabungan `getWarmupBundle`.
+  - **Shell & Gaya (`gas/index.html`, `gas/styles.html`):** Menambahkan `window.__PRMS_BOOTSTRAP__`, `defer` pada script library eksternal, indikator sinkronisasi non-blocking di header (`#sync-dot`, `#sync-badge`), kapsul progres upload latar belakang non-blocking (`#bg-upload-pill`), dan animasi `.skeleton-shimmer` untuk gambar Drive.
+  - **Frontend (`gas/app.html`):** Menghapus seluruh layar pemblokir `loadingHtml()` di semua modul, menerapkan *Stale-While-Revalidate* (`swrFetch` dengan RAM + `localStorage`), instan boot untuk `PUBLIC_GL` maupun sesi `ADMIN` (`prms_admin_user`), *Optimistic UI* (`commitOptimisticMaster`) dengan rollback otomatis pada seluruh mutasi CRUD, pembukaan modal detail laporan instan dari cache (`findCachedReportById`) + cache gambar `CacheStorage` (`prms-img-v1`), pengecekan duplikasi upload instan dari cache lokal, dan *Background Upload Manager* yang membebaskan pengguna berpindah menu saat foto sedang diunggah.
+- **v1.9 (Pemulihan Akun Admin Non-Destruktif `resetAkunAdmin()`):**
+  - Menambahkan fungsi `resetAkunAdmin()` di `gas/setup.gs` untuk memulihkan/mengatur ulang akun Admin (`User: ADMIN`, `Password: Admin@123` terenkripsi `SHA-256 + Salt` yang valid, `Role: ADMIN`, `IsActive: TRUE`) secara aman tanpa menghapus data laporan maupun foto.
+- **v1.8 (Pencocokan Fleksibel Login User Admin):**
+  - Memperbarui `handleLogin_` di `gas/code.gs` agar input **User** dapat mencocokkan nilai persis kolom `Email/User` (`admin@prms.id`), prefix sebelum `@` (`admin`/`ADMIN`), `UserId` (`USR-001`), maupun `FullName` secara *case-insensitive*, sambil tetap memvalidasi hash password `SHA-256 + Salt` dan pembatasan `adminOnly`.
+  - Memperbarui placeholder input `#login-email` di `gas/index.html` menjadi `admin atau admin@prms.id`.
+- **v1.7 (Penyesuaian Label Antarmuka "User" & "Data Base"):**
+  - Mengganti label & pesan input `Email` pada modal Login Admin (`gas/index.html`), form/tabel User & Group Leader (`gas/app.html`), serta pesan validasi login/user (`gas/code.gs`) menjadi `User`, dan mengubah tipe input dari `type="email"` menjadi `type="text"` agar menerima nama user maupun alamat email.
+  - Mengganti seluruh teks tampilan pengguna yang merujuk ke `Google Sheet` / `Google Sheets` maupun `Google Drive` / `Drive` pada `gas/app.html` dan pesan error di `gas/code.gs` menjadi `Data Base` (tanpa mengubah nama kolom sheet atau API internal Google Apps Script agar data existing tetap aman).
+- **v1.6 (Akses Langsung GL Tanpa Login & Login Admin di Dalam App):**
+  - Menghapus layar login pemblokir awal (`#login-view`) di `gas/index.html` dan menggantinya dengan `#admin-login-modal` di dalam aplikasi yang dapat diakses lewat tombol **Login Admin** di header, sidebar desktop, dan drawer mobile.
+  - Mengubah inisialisasi di `gas/app.html` agar GL langsung masuk ke aplikasi dalam mode `PUBLIC_GL` dengan halaman awal **Upload Production Report** (dropdown Nama GL terbuka dengan opsi placeholder wajib pilih) serta akses ke Dashboard, Monitoring, History, dan Analytics; sementara menu **Settings** (5 sub-menu), **Group Leader Management**, **User Management**, **Unduh ZIP**, dan **Hapus Laporan** hanya tampil dan aktif untuk `ADMIN`.
+  - Memperbarui `gas/code.gs` dengan aktor `PUBLIC_GL` untuk whitelist aksi baca operasional & upload tanpa token, menolak login selain `ADMIN` di `apiLogin`/`handleLogin_` (`adminOnly: true`), membatasi `apiVerifySession` hanya untuk `ADMIN`, serta tetap memblokir seluruh endpoint Admin jika belum ada token sesi Admin yang valid.
+- **v1.5 (NIK 5 Digit Plain Text, Pewarnaan Shift Red/Blue Lintas-Modul & Fitur Delete GL):**
+  - Menambahkan normalisasi NIK 5 digit dengan nol di depan (`normalizeNik_` di `gas/code.gs`, `normalizeNikClient` di `gas/app.html`, format Plain Text `@` sebelum `setValues()` di Google Sheets, `raw: false` saat baca Excel, format `@` pada `exportExcel`, serta fungsi `migrasiFormatNik5Digit()` di `gas/setup.gs`).
+  - Memperbaiki `shiftBadgeHtml()` di `gas/app.html` & kontras `.badge-shift-red`/`.badge-shift-blue` di `gas/styles.html` agar `Shift Red` tampil merah dan `Shift Blue` tampil biru, lalu menyelaraskannya di `Settings > Group Leader`, `Group Leader`, `Dashboard`, `Report Monitoring`, `Report History`, dan `Compliance Analytics`.
+  - Menambahkan fitur **Delete** Group Leader di `Settings > Group Leader` dan menu `Group Leader` (`gas/app.html`) beserta endpoint `op: 'delete'` di `handleCrudGroupLeader_` (`gas/code.gs`) dengan proteksi relasi terhadap `ProductionReports`, `ReportImages`, dan `Users`, `LockService`, `SpreadsheetApp.flush()`, serta pencatatan `AuditLogs`.
+- **v1.4 (Sub-Menu Settings > Group Leader & Upload Excel NIK/NAMA/SHIFT):**
+  - Menambahkan sub-menu sidebar expandable di bawah menu **Settings** (`Group Leader`, `Deadline & Shift`, `Kalender Libur & Jadwal`, `Department & Area`, `Audit Logs`) pada `gas/app.html` dan `gas/styles.html` (beserta akses cepat di drawer mobile).
+  - Menambahkan halaman **Settings > Group Leader** (`drawSettingsGroupLeaders`) yang menampilkan ringkasan Shift BLUE/RED, tabel `NIK`, `NAMA`, dan `SHIFT (RED/BLUE)`, filter/pencarian, serta form tambah/edit ringkas (`openSettingsGLForm`).
+  - Menambahkan fitur **Upload Excel (`.xlsx` / `.xls` / `.csv`)** dan **Download Excel Data GL** berbasis SheetJS untuk menambah maupun mengubah `NAMA` dan `SHIFT (RED/BLUE)` menggunakan `NIK` sebagai kunci pencocokan unik, lengkap dengan tabel pratinjau (`TAMBAH`, `UBAH`, `SAMA`, `ERROR`) dan endpoint backend `bulkUpsertGroupLeaders` di `gas/code.gs` (`LockService` + `SpreadsheetApp.flush()` + `AuditLogs`). Email pada penambahan GL di `handleCrudGroupLeader_` juga dibuat opsional dan dicek terhadap duplikasi NIK.
+- **v1.3 (Form Upload Ringkas & Shift Blue / Shift Red):**
+  - Menyederhanakan form upload (`gas/app.html`) menjadi hanya **Tanggal Laporan**, **Nama Group Leader** (dikelompokkan per **Shift Blue** dan **Shift Red** via `<optgroup>`), dan area upload foto (menghapus `Department`, `Production Area`, `Shift`, `Kategori Laporan`, dan `Keterangan`).
+  - Menyesuaikan `handleCheckExistingReport_` dan `handleCreateOrAppendReport_` di `gas/code.gs` agar mengisi metadata otomatis dari profil master `GroupLeaders` dan mengecek duplikasi berdasarkan `GlId + ReportDate`.
+  - Mengubah master shift default di `gas/setup.gs` menjadi **Shift Blue** (`SHF-01`) dan **Shift Red** (`SHF-02`), menambahkan `migrasiKeShiftBlueRed()`, serta memfilter dropdown/kartu shift aktif di `gas/app.html`.
+- **v1.2 (Welding Plant 2 & Unduh Hasil Upload ZIP):**
+  - Menyelaraskan master data dan UI khusus untuk **Departemen Welding Plant 2** (`DEPT-01: WLD2`) beserta `migrasiKeWeldingPlant2()` di `gas/setup.gs`.
+  - Menambahkan endpoint `downloadGlUploadsZip` di `gas/code.gs` dan modal **Unduh Hasil Upload (ZIP)** di menu Report Monitoring & Report History (`gas/app.html`) khusus `ADMIN` & `MANAGEMENT` dengan 2 pilihan (`Unduh GL` dan `Unduh GL Berdasarkan Tanggal`).
+- **v1.1 (Full Google Apps Script Modular UI):**
+  - Menambahkan tampilan web lengkap langsung di Google Apps Script Web App (`gas/index.html`, `gas/styles.html`, `gas/app.html`) dan memperbarui `doGet()` + wrapper `apiLogin`/`apiCall`/`apiVerifySession`/`apiLogout` di `gas/code.gs` agar URL `.../exec` langsung menampilkan Login & 8 menu PRMS (Chart.js, SheetJS Excel, jsPDF, cache memori klien, tanpa nested template literals).
+- **v1.0 (Initial Build Implemented):**
+  - Backend Google Apps Script (`gas/setup.gs` + `gas/code.gs`): 11 tab Google Sheets tanpa underscore, penyimpanan foto berjenjang Google Drive (`PRODUCTION_REPORTS/GL_XXX_NAMA/TAHUN/MM_BULAN/DD_BULAN/IMG_XXX.ext`), RBAC & isolasi GL, LockService, SHA-256 + Salt auth, kalkulasi status & compliance otomatis.
