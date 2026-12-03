@@ -64,3 +64,39 @@ export function RatingBadge({ rating }: { rating: ComplianceRating }) {
     </span>
   );
 }
+
+export function normalizeNikClient(val: string | number | undefined): string {
+  const s = String(val ?? "").trim();
+  if (!s) return "-";
+  if (/^\d+$/.test(s) && s.length < 5) {
+    return s.padStart(5, "0");
+  }
+  return s;
+}
+
+export function ShiftBadge({
+  shiftCode,
+  shiftName,
+}: {
+  shiftCode?: string;
+  shiftName?: string;
+}) {
+  const raw = `${shiftCode || ""} ${shiftName || ""}`.toUpperCase();
+  const isRed = raw.includes("RED") || raw.includes("MERAH");
+  const isBlue = raw.includes("BLUE") || raw.includes("BIRU");
+  const label = shiftName || shiftCode || "-";
+
+  const cls = isRed
+    ? "border-red-500/45 bg-red-500/15 text-red-300"
+    : isBlue
+      ? "border-blue-500/45 bg-blue-500/15 text-blue-300"
+      : "border-slate-600/50 bg-slate-700/30 text-slate-300";
+
+  return (
+    <span
+      className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${cls}`}
+    >
+      {label}
+    </span>
+  );
+}

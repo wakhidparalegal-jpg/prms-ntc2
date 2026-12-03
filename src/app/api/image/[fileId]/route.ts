@@ -8,9 +8,7 @@ export async function GET(
 ) {
   try {
     const user = getServerSession();
-    if (!user) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const actorUserId = user ? user.userId : "PUBLIC-GL";
 
     const fileId = context.params.fileId;
     if (!fileId) {
@@ -21,7 +19,7 @@ export async function GET(
       base64?: string;
       mimeType?: string;
       fileName?: string;
-    }>("getDriveImage", { fileId }, user.userId);
+    }>("getDriveImage", { fileId }, actorUserId);
 
     if (!res.ok || !res.base64) {
       return NextResponse.json(

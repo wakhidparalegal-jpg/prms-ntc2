@@ -106,8 +106,8 @@ function bumpDataVersion_() {
 
 function getServerCached_(key) {
   try {
-    var fullKey = 'PRMS_V3_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V3_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     var raw = CacheService.getScriptCache().get(fullKey);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
@@ -119,8 +119,8 @@ function setServerCached_(key, obj, ttlSec) {
   try {
     var json = JSON.stringify(obj);
     if (!json || json.length > 90000) return;
-    var fullKey = 'PRMS_V3_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V3_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     CacheService.getScriptCache().put(fullKey, json, ttlSec || 120);
   } catch (e) {}
 }
@@ -168,11 +168,29 @@ function doGet(e) {
 
   var tpl = HtmlService.createTemplateFromFile('index');
   tpl.bootstrapJson = getInitialBootstrapJson_();
-  return tpl
+  var output = tpl
     .evaluate()
     .setTitle('PRMS | Production Report Monitoring System')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  var faviconUrl = getOptionalFaviconUrl_();
+  if (faviconUrl) {
+    output.setFaviconUrl(faviconUrl);
+  }
+  return output;
+}
+
+function getOptionalFaviconUrl_() {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty('PRMS_FAVICON_URL');
+    var url = raw ? String(raw).trim() : '';
+    if (/^https:\/\/.+\.(png|ico)(\?.*)?$/i.test(url)) {
+      return url;
+    }
+  } catch (err) {
+    // Abaikan jika Script Properties belum diatur
+  }
+  return '';
 }
 
 function include(filename) {
@@ -308,8 +326,20 @@ function doPost(e) {
       return jsonOut_(handleLogin_(payload));
     }
 
-    // Verifikasi aktor dari sheet Users pada setiap endpoint terproteksi
-    var actor = resolveActiveActor_(body.actorUserId);
+    // Verifikasi aktor dari sheet Users atau mode PUBLIC-GL yang diizinkan
+    var actor = null;
+    if (body.actorUserId === 'PUBLIC-GL') {
+      if (!isPublicGlAllowedAction_(action, payload)) {
+        return jsonOut_({
+          ok: false,
+          error: 'Akses ditolak. Fitur ini hanya tersedia untuk Admin.',
+          code: 'UNAUTHORIZED'
+        });
+      }
+      actor = getPublicGlActor_();
+    } else {
+      actor = resolveActiveActor_(body.actorUserId);
+    }
     if (!actor) {
       return jsonOut_({ ok: false, error: 'Sesi pengguna tidak valid atau akun telah dinonaktifkan.', code: 'UNAUTHORIZED' });
     }
@@ -606,7 +636,9 @@ function handleGetDashboardData_(payload, actor) {
   var targetDate = sanitizeDateStr_(payload.date) || nowDateStr_();
   var todayStr = nowDateStr_();
   var nowTimeStr = nowTimeHHMM_();
-  var cKey = 'dash_' + actor.role + '_' + (actor.glId || '') + '_' + targetDate;
+  var reqMatrixMonth = String((payload && payload.matrixMonth) || '').trim();
+  var matrixMonth = /^\d{4}-\d{2}$/.test(reqMatrixMonth) ? reqMatrixMonth : targetDate.substring(0, 7);
+  var cKey = 'dash_' + actor.role + '_' + (actor.glId || '') + '_' + targetDate + '_' + matrixMonth;
   var cached = getServerCached_(cKey);
   if (cached) {
     cached.serverTime = nowDateTimeStr_();
@@ -762,6 +794,11 @@ function handleGetDashboardData_(payload, actor) {
     };
   });
 
+  // Matriks Kepatuhan Upload Gambar per Tanggal (1 Bulan Penuh)
+  var monthlyUploadMatrix = computeMonthlyUploadMatrix_(
+    matrixMonth, todayStr, visibleGLs, reports, schedules, shifts, areaMap
+  );
+
   // Ringkasan notifikasi terbaru
   var notifs = getFilteredNotifications_(actor, 10);
 
@@ -787,6 +824,7 @@ function handleGetDashboardData_(payload, actor) {
         { name: 'Belum Upload', value: pendingCount, color: '#EF4444' }
       ]
     },
+    monthlyUploadMatrix: monthlyUploadMatrix,
     statusRows: statusRows,
     notifications: notifs
   };
@@ -2642,6 +2680,167 @@ function computeMonthlySeries_(endDateStr, numMonths, gls, reports, schedules, s
     });
   }
   return series;
+}
+
+function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules, shifts, areaMap) {
+  var parts = monthStr.split('-');
+  var y = Number(parts[0]);
+  var m = Number(parts[1]);
+  var lastDayObj = new Date(y, m, 0, 12, 0, 0);
+  var monthStart = monthStr + '-01';
+  var monthEnd = Utilities.formatDate(lastDayObj, PRMS_TIMEZONE, 'yyyy-MM-dd');
+  var dates = enumerateDates_(monthStart, monthEnd);
+
+  var holidayMap = buildHolidayMap_(schedules);
+  var customSchedMap = buildCustomScheduleMap_(schedules);
+  var shiftMap = indexBy_(shifts || [], 'shiftId');
+
+  var dayIdMap = { MON: 'Sen', TUE: 'Sel', WED: 'Rab', THU: 'Kam', FRI: 'Jum', SAT: 'Sab', SUN: 'Min' };
+
+  // Index laporan selama bulan berjalan per GL -> Tanggal
+  var reportIndex = {};
+  for (var i = 0; i < reports.length; i++) {
+    var rep = reports[i];
+    if (rep.reportDate >= monthStart && rep.reportDate <= monthEnd) {
+      if (!reportIndex[rep.glId]) reportIndex[rep.glId] = {};
+      var cur = reportIndex[rep.glId][rep.reportDate];
+      if (!cur) {
+        cur = {
+          photoCount: 0,
+          hasDone: false,
+          hasLate: false,
+          hasAnyReport: false,
+          latestTime: '',
+          primaryReportId: ''
+        };
+        reportIndex[rep.glId][rep.reportDate] = cur;
+      }
+      cur.hasAnyReport = true;
+      cur.photoCount += Number(rep.photoCount || 0);
+      if (!cur.primaryReportId) cur.primaryReportId = rep.reportId;
+      if (rep.photoCount > 0) {
+        if (rep.status === 'DONE') cur.hasDone = true;
+        if (rep.status === 'LATE') cur.hasLate = true;
+      }
+      var upTime = rep.uploadedAt ? String(rep.uploadedAt).substring(11, 16) : '';
+      if (upTime > cur.latestTime) cur.latestTime = upTime;
+    }
+  }
+
+  var daysMeta = [];
+  var dailyTotals = [];
+  for (var dIdx = 0; dIdx < dates.length; dIdx++) {
+    var dStr = dates[dIdx];
+    var dParts = dStr.split('-');
+    var dObj = new Date(Number(dParts[0]), Number(dParts[1]) - 1, Number(dParts[2]), 12, 0, 0);
+    var dayCodeEn = Utilities.formatDate(dObj, PRMS_TIMEZONE, 'EEE').toUpperCase();
+    daysMeta.push({
+      d: dStr,
+      num: Number(dParts[2]),
+      day: dayIdMap[dayCodeEn] || dayCodeEn,
+      hol: Boolean(holidayMap[dStr]),
+      fut: dStr > todayStr
+    });
+    dailyTotals.push({ u: 0, q: 0, m: 0, l: 0 });
+  }
+
+  var rows = [];
+  for (var gIdx = 0; gIdx < gls.length; gIdx++) {
+    var gl = gls[gIdx];
+    var shift = shiftMap[gl.shiftId];
+    var glDates = reportIndex[gl.glId] || {};
+    var cells = [];
+    var uploadedDays = 0;
+    var requiredDays = 0;
+    var missedDays = 0;
+    var lateDays = 0;
+
+    for (var k = 0; k < dates.length; k++) {
+      var dt = dates[k];
+      var isWork = isWorkingDayForGL_(dt, gl, holidayMap, customSchedMap);
+      var info = glDates[dt];
+      var sCode = 'F';
+      var pCount = 0;
+      var uTime = '';
+      var rId = '';
+
+      if (info && info.photoCount > 0) {
+        pCount = info.photoCount;
+        uTime = info.latestTime;
+        rId = info.primaryReportId;
+        if (info.hasLate && !info.hasDone) {
+          sCode = 'L';
+          lateDays++;
+          dailyTotals[k].l++;
+        } else {
+          sCode = 'D';
+        }
+        uploadedDays++;
+        dailyTotals[k].u++;
+        if (isWork) {
+          requiredDays++;
+          dailyTotals[k].q++;
+        }
+      } else if (info && info.hasAnyReport && info.photoCount === 0) {
+        sCode = 'P';
+        rId = info.primaryReportId;
+        dailyTotals[k].l++;
+        if (isWork) {
+          requiredDays++;
+          dailyTotals[k].q++;
+        }
+      } else if (!isWork) {
+        sCode = 'O';
+      } else if (dt > todayStr) {
+        sCode = 'F';
+      } else {
+        sCode = 'X';
+        requiredDays++;
+        missedDays++;
+        dailyTotals[k].q++;
+        dailyTotals[k].m++;
+      }
+
+      var cellObj = { s: sCode };
+      if (pCount > 0) cellObj.p = pCount;
+      if (uTime) cellObj.t = uTime;
+      if (rId) cellObj.r = rId;
+      cells.push(cellObj);
+    }
+
+    var pct = requiredDays > 0 ? round2_((uploadedDays / requiredDays) * 100) : 0;
+    if (pct > 100) pct = 100;
+
+    rows.push({
+      glId: gl.glId,
+      employeeId: gl.employeeId,
+      glName: gl.fullName,
+      shiftId: gl.shiftId,
+      shiftCode: shift ? shift.shiftCode : '-',
+      shiftName: shift ? shift.shiftName : '-',
+      areaName: areaMap[gl.areaId] ? areaMap[gl.areaId].name : '-',
+      uploadedDays: uploadedDays,
+      requiredDays: requiredDays,
+      missedDays: missedDays,
+      lateDays: lateDays,
+      compliancePct: pct,
+      cells: cells
+    });
+  }
+
+  rows.sort(function(a, b) {
+    if (b.missedDays !== a.missedDays) return b.missedDays - a.missedDays;
+    if (a.compliancePct !== b.compliancePct) return a.compliancePct - b.compliancePct;
+    return String(a.glName).localeCompare(String(b.glName));
+  });
+
+  return {
+    month: monthStr,
+    today: todayStr,
+    days: daysMeta,
+    dailyTotals: dailyTotals,
+    rows: rows
+  };
 }
 
 function buildMonthCalendarIndicators_(monthPrefix, gls, reports, holidayMap) {

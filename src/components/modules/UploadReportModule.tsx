@@ -1,37 +1,35 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Camera,
   CheckCircle2,
   FolderOpen,
   ImagePlus,
   Loader2,
   RefreshCw,
+  SwitchCamera,
   Trash2,
   UploadCloud,
+  Video,
 } from "lucide-react";
 import { gasFetch, invalidateCache } from "@/lib/client-cache";
+import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
 import type {
   MasterDataResponse,
-  ReportCategory,
   SessionUser,
 } from "@/types/prms";
 
 const MAX_FILE_BYTES = 1 * 1024 * 1024;
-const ALLOWED_TYPES = new Set([
+const STANDARD_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ACCEPTED_MIMES = new Set([
   "image/jpeg",
   "image/jpg",
   "image/png",
   "image/webp",
 ]);
-
-const CATEGORIES: ReportCategory[] = [
-  "Progress Produksi",
-  "Safety/5S",
-  "Quality/Problem",
-];
 
 interface QueuedPhoto {
   id: string;
@@ -39,6 +37,40 @@ interface QueuedPhoto {
   previewUrl: string;
   status: "queued" | "uploading" | "done" | "error";
   errorMsg?: string;
+}
+
+function buildCameraFileName(ext = ".jpg"): string {
+  const now = new Date();
+  const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(
+    now.getHours()
+  )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const rand = Math.floor(100 + Math.random() * 900);
+  return `KAMERA_${stamp}_${rand}${ext}`;
+}
+
+function resolveUploadFileName(
+  origName: string,
+  outExt: string,
+  fromCamera: boolean
+): string {
+  const rawName = (origName || "").trim();
+  if (
+    fromCamera &&
+    (!rawName || /^(image|photo|capture|camera|img)(\.[^.]+)?$/i.test(rawName))
+  ) {
+    return buildCameraFileName(outExt);
+  }
+  const baseName = (rawName || "photo").replace(/\.[^.]+$/, "");
+  return `${baseName}${outExt}`;
+}
+
+function isSupportedImageFile(file: File, fromCamera: boolean): boolean {
+  const mime = (file.type || "").toLowerCase();
+  if (ACCEPTED_MIMES.has(mime)) return true;
+  if (fromCamera && (mime === "" || mime.startsWith("image/"))) return true;
+  if (!mime && /\.(jpe?g|png|webp)$/i.test(file.name || "")) return true;
+  return false;
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -52,11 +84,34 @@ function fileToBase64(file: File): Promise<string> {
 
 function compressImageToMaxBytes(
   file: File,
-  maxBytes: number
+  maxBytes: number,
+  fromCamera = false
 ): Promise<{ file: File; compressed: boolean; originalSize: number }> {
-  if (file.size <= maxBytes) {
+  const rawMime = (file.type || "").toLowerCase();
+  const normMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  const isStdMime = STANDARD_MIMES.has(normMime);
+
+  if (file.size <= maxBytes && isStdMime) {
+    const stdExt =
+      normMime === "image/webp"
+        ? ".webp"
+        : normMime === "image/png"
+          ? ".png"
+          : ".jpg";
+    const cleanName = resolveUploadFileName(file.name, stdExt, fromCamera);
+    if (normMime !== rawMime || cleanName !== file.name) {
+      return Promise.resolve({
+        file: new File([file], cleanName, {
+          type: normMime,
+          lastModified: file.lastModified || Date.now(),
+        }),
+        compressed: false,
+        originalSize: file.size,
+      });
+    }
     return Promise.resolve({ file, compressed: false, originalSize: file.size });
   }
+
   return new Promise((resolve, reject) => {
     const objUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -69,10 +124,9 @@ function compressImageToMaxBytes(
           reject(new Error(`Dimensi gambar tidak valid: ${file.name}`));
           return;
         }
-        const outMime =
-          file.type.toLowerCase() === "image/webp" ? "image/webp" : "image/jpeg";
+        const outMime = normMime === "image/webp" ? "image/webp" : "image/jpeg";
         const outExt = outMime === "image/webp" ? ".webp" : ".jpg";
-        const outName = file.name.replace(/\.[^.]+$/, "") + outExt;
+        const outName = resolveUploadFileName(file.name, outExt, fromCamera);
 
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d");
@@ -82,6 +136,9 @@ function compressImageToMaxBytes(
         }
         const baseScale = Math.min(1, 1920 / Math.max(origW, origH));
         const attempts = [
+          ...(!isStdMime && file.size <= maxBytes
+            ? [{ scale: baseScale, q: 0.92 }]
+            : []),
           { scale: baseScale, q: 0.85 },
           { scale: baseScale, q: 0.72 },
           { scale: baseScale, q: 0.58 },
@@ -112,7 +169,7 @@ function compressImageToMaxBytes(
                   type: outMime,
                   lastModified: Date.now(),
                 }),
-                compressed: true,
+                compressed: file.size > maxBytes,
                 originalSize: file.size,
               });
               return;
@@ -144,27 +201,33 @@ export function UploadReportModule({
   onUploadComplete: () => void;
 }) {
   const { showToast } = useToast();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
-  const [replacingId, setReplacingId] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
-  const activeGLs = masterData.groupLeaders.filter((g) => g.isActive);
-  const defaultGL =
-    activeGLs.find((g) => g.glId === user.glId) || activeGLs[0] || null;
+  const [replacingId, setReplacingId] = useState<string | null>(null);
+  const [liveCameraOpen, setLiveCameraOpen] = useState(false);
+  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [capturedInSession, setCapturedInSession] = useState(0);
+
+  const isLockedGL = user.role === "GROUP LEADER" && Boolean(user.glId);
+  const activeGLs = useMemo(
+    () => masterData.groupLeaders.filter((g) => g.isActive),
+    [masterData.groupLeaders]
+  );
+  const activeShifts = useMemo(
+    () => masterData.shifts.filter((s) => s.isActive),
+    [masterData.shifts]
+  );
+
+  const defaultGL = isLockedGL
+    ? activeGLs.find((g) => g.glId === user.glId) || null
+    : null;
 
   const [reportDate, setReportDate] = useState(masterData.today);
   const [glId, setGlId] = useState(defaultGL?.glId || "");
-  const [departmentId, setDepartmentId] = useState(
-    defaultGL?.departmentId || masterData.departments[0]?.departmentId || ""
-  );
-  const [areaId, setAreaId] = useState(
-    defaultGL?.areaId || masterData.areas[0]?.areaId || ""
-  );
-  const [shiftId, setShiftId] = useState(
-    defaultGL?.shiftId || masterData.shifts[0]?.shiftId || ""
-  );
-  const [category, setCategory] = useState<ReportCategory>("Progress Produksi");
-  const [description, setDescription] = useState("");
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
   const [dragActive, setDragActive] = useState(false);
 
@@ -181,24 +244,40 @@ export function UploadReportModule({
     label: "",
   });
 
-  // Sync Dept/Area/Shift otomatis saat GL berubah
-  useEffect(() => {
-    const selectedGL = activeGLs.find((g) => g.glId === glId);
-    if (selectedGL) {
-      setDepartmentId(selectedGL.departmentId);
-      setAreaId(selectedGL.areaId);
-      setShiftId(selectedGL.shiftId);
-    }
-  }, [glId, activeGLs]);
+  // Grouping GL by active shifts (Shift Blue / Shift Red)
+  const groupedGLs = useMemo(() => {
+    const usedIds = new Set<string>();
+    const groups = activeShifts
+      .map((s) => {
+        const list = activeGLs.filter((g) => {
+          if (g.shiftId === s.shiftId) {
+            usedIds.add(g.glId);
+            return true;
+          }
+          return false;
+        });
+        return { label: s.shiftName, items: list };
+      })
+      .filter((gr) => gr.items.length > 0);
 
-  // Cek duplikasi laporan di backend secara real-time saat kunci berubah
+    const others = activeGLs.filter((g) => !usedIds.has(g.glId));
+    if (others.length > 0) {
+      groups.push({ label: "Lainnya", items: others });
+    }
+    return groups;
+  }, [activeGLs, activeShifts]);
+
+  // Cek duplikasi laporan di backend secara real-time saat GL/Tanggal berubah
   useEffect(() => {
-    if (!glId || !reportDate || !shiftId || !category) return;
+    if (!glId || !reportDate) {
+      setExistingBanner({ exists: false });
+      return;
+    }
     let cancelled = false;
     gasFetch<{
       exists: boolean;
       report?: { reportId: string; photoCount: number };
-    }>("checkExistingReport", { glId, reportDate, shiftId, category })
+    }>("checkExistingReport", { glId, reportDate })
       .then((res) => {
         if (!cancelled) {
           setExistingBanner({
@@ -212,55 +291,168 @@ export function UploadReportModule({
     return () => {
       cancelled = true;
     };
-  }, [glId, reportDate, shiftId, category]);
+  }, [glId, reportDate]);
+
+  const stopCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const startLiveCamera = useCallback(
+    async (mode: "environment" | "user") => {
+      stopCameraStream();
+      setCameraError("");
+      setCameraStarting(true);
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error(
+            "Browser ini tidak mendukung akses Kamera Live. Gunakan tombol 'Ambil Foto (Kamera HP)'."
+          );
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: mode },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Izin kamera ditolak atau kamera tidak tersedia.";
+        setCameraError(msg);
+      } finally {
+        setCameraStarting(false);
+      }
+    },
+    [stopCameraStream]
+  );
+
+  useEffect(() => {
+    if (liveCameraOpen) {
+      setCapturedInSession(0);
+      startLiveCamera(facingMode);
+    } else {
+      stopCameraStream();
+    }
+    return () => stopCameraStream();
+  }, [liveCameraOpen, facingMode, startLiveCamera, stopCameraStream]);
 
   // Bersihkan ObjectURL saat unmount
   useEffect(() => {
     return () => {
+      stopCameraStream();
       photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const addFiles = async (fileList: FileList | null) => {
-    if (!fileList) return;
+  const prepareSingleImage = async (
+    file: File,
+    fromCamera: boolean
+  ): Promise<File | null> => {
+    if (!isSupportedImageFile(file, fromCamera)) {
+      showToast(
+        "warning",
+        "Format Tidak Didukung",
+        `${file.name} ditolak. Gunakan JPG, JPEG, PNG, atau WEBP.`
+      );
+      return null;
+    }
+    try {
+      const res = await compressImageToMaxBytes(file, MAX_FILE_BYTES, fromCamera);
+      if (res.compressed) {
+        showToast(
+          "info",
+          "Foto Dikompresi <= 1 MB",
+          `${res.file.name} (${(res.originalSize / (1024 * 1024)).toFixed(2)} MB -> ${Math.round(res.file.size / 1024)} KB)`
+        );
+      }
+      return res.file;
+    } catch (err) {
+      showToast(
+        "warning",
+        "Gagal Memproses Foto",
+        err instanceof Error
+          ? err.message
+          : `${file.name} melebihi batas maksimal 1 MB.`
+      );
+      return null;
+    }
+  };
+
+  const addFiles = async (fileList: FileList | null, fromCamera = false) => {
+    if (!fileList || fileList.length === 0) return;
     const validPhotos: QueuedPhoto[] = [];
     for (let i = 0; i < fileList.length; i++) {
-      const f = fileList[i];
-      if (!ALLOWED_TYPES.has(f.type.toLowerCase())) {
-        showToast(
-          "warning",
-          "Format Tidak Didukung",
-          `${f.name} ditolak. Gunakan JPG, JPEG, PNG, atau WEBP.`
-        );
-        continue;
-      }
-      try {
-        const res = await compressImageToMaxBytes(f, MAX_FILE_BYTES);
-        if (res.compressed) {
-          showToast(
-            "info",
-            "Foto Dikompresi <= 1 MB",
-            `${res.file.name} (${(res.originalSize / (1024 * 1024)).toFixed(2)} MB -> ${Math.round(res.file.size / 1024)} KB)`
-          );
-        }
-        validPhotos.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          file: res.file,
-          previewUrl: URL.createObjectURL(res.file),
-          status: "queued",
-        });
-      } catch (err) {
-        showToast(
-          "warning",
-          "Ukuran File Terlalu Besar",
-          err instanceof Error ? err.message : `${f.name} melebihi batas maksimal 1 MB.`
-        );
-      }
+      const processed = await prepareSingleImage(fileList[i], fromCamera);
+      if (!processed) continue;
+      validPhotos.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file: processed,
+        previewUrl: URL.createObjectURL(processed),
+        status: "queued",
+      });
     }
     if (validPhotos.length > 0) {
       setPhotos((prev) => [...prev, ...validPhotos]);
     }
+  };
+
+  const handleCaptureLivePhoto = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      showToast("warning", "Kamera Belum Siap", "Tunggu tampilan kamera muncul.");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const rawBlob = await new Promise<Blob | null>((res) =>
+      canvas.toBlob((b) => res(b), "image/jpeg", 0.9)
+    );
+    if (!rawBlob) {
+      showToast("error", "Gagal Mengambil Gambar", "Silakan coba jepret ulang.");
+      return;
+    }
+    const rawFile = new File([rawBlob], buildCameraFileName(".jpg"), {
+      type: "image/jpeg",
+      lastModified: Date.now(),
+    });
+    const processed = await prepareSingleImage(rawFile, true);
+    if (!processed) return;
+
+    setPhotos((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file: processed,
+        previewUrl: URL.createObjectURL(processed),
+        status: "queued",
+      },
+    ]);
+    setCapturedInSession((n) => n + 1);
+    showToast(
+      "success",
+      "Foto Ditambahkan",
+      `${processed.name} (${Math.round(processed.size / 1024)} KB) masuk ke antrean.`
+    );
   };
 
   const removePhoto = (id: string) => {
@@ -283,47 +475,33 @@ export function UploadReportModule({
     setReplacingId(null);
     if (!file || !targetId) return;
 
-    if (!ALLOWED_TYPES.has(file.type.toLowerCase())) {
-      showToast("warning", "Format Tidak Didukung", "Gunakan JPG/PNG/WEBP.");
-      return;
-    }
+    const processed = await prepareSingleImage(file, false);
+    if (!processed) return;
 
-    try {
-      const res = await compressImageToMaxBytes(file, MAX_FILE_BYTES);
-      if (res.compressed) {
-        showToast(
-          "info",
-          "Foto Dikompresi <= 1 MB",
-          `${res.file.name} (${(res.originalSize / (1024 * 1024)).toFixed(2)} MB -> ${Math.round(res.file.size / 1024)} KB)`
-        );
-      }
-      setPhotos((prev) =>
-        prev.map((p) => {
-          if (p.id !== targetId) return p;
-          URL.revokeObjectURL(p.previewUrl);
-          return {
-            ...p,
-            file: res.file,
-            previewUrl: URL.createObjectURL(res.file),
-            status: "queued",
-            errorMsg: undefined,
-          };
-        })
-      );
-    } catch (err) {
-      showToast(
-        "warning",
-        "File Melebihi 1 MB",
-        err instanceof Error ? err.message : "Pilih foto maksimal 1 MB."
-      );
-    }
+    setPhotos((prev) =>
+      prev.map((p) => {
+        if (p.id !== targetId) return p;
+        URL.revokeObjectURL(p.previewUrl);
+        return {
+          ...p,
+          file: processed,
+          previewUrl: URL.createObjectURL(processed),
+          status: "queued",
+          errorMsg: undefined,
+        };
+      })
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!reportDate || !glId || !departmentId || !areaId || !shiftId || !description.trim()) {
-      showToast("error", "Form Belum Lengkap", "Seluruh kolom wajib harus diisi.");
+    if (!reportDate || !glId) {
+      showToast(
+        "error",
+        "Data Belum Lengkap",
+        "Pilih Tanggal Laporan dan Nama Group Leader."
+      );
       return;
     }
     if (photos.length === 0) {
@@ -335,7 +513,7 @@ export function UploadReportModule({
     setProgressInfo({
       current: 0,
       total: photos.length,
-      label: "Menyiapkan header laporan di database...",
+      label: "Menyiapkan header laporan di Data Base...",
     });
 
     try {
@@ -345,12 +523,7 @@ export function UploadReportModule({
         status: string;
       }>("createOrAppendReport", {
         glId,
-        departmentId,
-        areaId,
-        shiftId,
         reportDate,
-        category,
-        description: description.trim(),
       });
 
       const reportId = reportRes.reportId;
@@ -361,7 +534,7 @@ export function UploadReportModule({
         setProgressInfo({
           current: i,
           total: photos.length,
-          label: `Mengunggah foto ${i + 1} dari ${photos.length} (${item.file.name}) ke Google Drive...`,
+          label: `Mengunggah foto ${i + 1} dari ${photos.length} (${item.file.name})...`,
         });
 
         setPhotos((prev) =>
@@ -419,7 +592,6 @@ export function UploadReportModule({
         );
         photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
         setPhotos([]);
-        setDescription("");
         onUploadComplete();
       } else {
         showToast(
@@ -440,9 +612,6 @@ export function UploadReportModule({
   };
 
   const selectedGLObj = activeGLs.find((g) => g.glId === glId);
-  const filteredAreas = masterData.areas.filter(
-    (a) => a.isActive && (!departmentId || a.departmentId === departmentId)
-  );
   const pct =
     progressInfo.total > 0
       ? Math.round((progressInfo.current / progressInfo.total) * 100)
@@ -458,11 +627,10 @@ export function UploadReportModule({
               Pencegahan Duplikasi Aktif — Mode Foto Susulan
             </p>
             <p className="mt-0.5">
-              Laporan untuk tanggal, shift, dan kategori ini sudah tercatat (ID:{" "}
+              Laporan untuk tanggal ini sudah tercatat (ID:{" "}
               <strong>{existingBanner.reportId}</strong>,{" "}
-              {existingBanner.photoCount} foto). Foto yang Anda kirim akan
-              otomatis ditambahkan sebagai <strong>foto susulan</strong> di
-              folder tanggal yang sama.
+              {existingBanner.photoCount} foto). Foto baru akan otomatis
+              ditambahkan sebagai <strong>foto susulan</strong>.
             </p>
           </div>
         </div>
@@ -474,9 +642,9 @@ export function UploadReportModule({
             Formulir Upload Foto Aktivitas Produksi
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Foto disimpan langsung ke Google Drive dalam struktur folder{" "}
+            Foto diarsipkan ke Data Base:{" "}
             <code className="text-blue-400">
-              PRODUCTION_REPORTS/{selectedGLObj?.glCode || "GL_XXX"}/TAHUN/BULAN/TANGGAL/
+              PRODUCTION_REPORTS/{selectedGLObj?.glCode || "GL_XXX_NAMA"}/TAHUN/BULAN/TANGGAL/IMG_XXX.jpg
             </code>
           </p>
         </div>
@@ -502,102 +670,30 @@ export function UploadReportModule({
             <select
               value={glId}
               onChange={(e) => setGlId(e.target.value)}
-              disabled={user.role === "GROUP LEADER"}
+              disabled={isLockedGL}
               className="mes-input"
               required
             >
-              {activeGLs.map((g) => (
-                <option key={g.glId} value={g.glId}>
-                  {g.fullName} ({g.employeeId})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-              Department *
-            </label>
-            <select
-              value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
-              disabled={user.role === "GROUP LEADER"}
-              className="mes-input"
-              required
-            >
-              {masterData.departments
-                .filter((d) => d.isActive)
-                .map((d) => (
-                  <option key={d.departmentId} value={d.departmentId}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-              Production Area *
-            </label>
-            <select
-              value={areaId}
-              onChange={(e) => setAreaId(e.target.value)}
-              disabled={user.role === "GROUP LEADER"}
-              className="mes-input"
-              required
-            >
-              {filteredAreas.map((a) => (
-                <option key={a.areaId} value={a.areaId}>
-                  {a.name} ({a.code})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-              Shift *
-            </label>
-            <select
-              value={shiftId}
-              onChange={(e) => setShiftId(e.target.value)}
-              className="mes-input"
-              required
-            >
-              {masterData.shifts
-                .filter((s) => s.isActive)
-                .map((s) => (
-                  <option key={s.shiftId} value={s.shiftId}>
-                    {s.shiftName} ({s.startTime} - {s.endTime} | Batas:{" "}
-                    {s.deadlineTime})
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-              Kategori Laporan *
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as ReportCategory)}
-              className="mes-input"
-              required
-            >
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
+              {!isLockedGL && (
+                <option value="">-- Pilih Nama Group Leader --</option>
+              )}
+              {groupedGLs.map((grp) => (
+                <optgroup key={grp.label} label={grp.label}>
+                  {grp.items.map((g) => (
+                    <option key={g.glId} value={g.glId}>
+                      {g.fullName} ({g.employeeId})
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>
         </div>
 
-        {/* Dropzone */}
+        {/* Dropzone & Camera Controls */}
         <div>
           <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-            Upload Foto / Gambar (Multiple, Maks 1 MB/Foto, JPG/PNG/WEBP) *
+            Upload Foto / Gambar (Kamera HP, Kamera Live, atau Galeri, Maks 1 MB/Foto) *
           </label>
           <div
             onDragOver={(e) => {
@@ -608,39 +704,74 @@ export function UploadReportModule({
             onDrop={(e) => {
               e.preventDefault();
               setDragActive(false);
-              addFiles(e.dataTransfer.files);
+              addFiles(e.dataTransfer.files, false);
             }}
-            onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-all ${
+            className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-7 text-center transition-all ${
               dragActive
                 ? "border-blue-400 bg-blue-500/10"
-                : "border-industrial-border bg-industrial-surface/60 hover:border-blue-500/60"
+                : "border-industrial-border bg-industrial-surface/60"
             }`}
           >
-            <div className="rounded-2xl bg-blue-600/15 p-3.5 text-blue-400">
-              <ImagePlus className="h-7 w-7" />
+            <div className="rounded-2xl bg-blue-600/15 p-3 text-blue-400">
+              <Camera className="h-7 w-7" />
             </div>
             <p className="mt-3 text-sm font-semibold text-white">
-              Klik untuk memilih foto atau drag & drop ke area ini
+              Ambil foto langsung dengan kamera HP atau pilih dari galeri
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Mendukung JPG, JPEG, PNG, WEBP (otomatis dikompresi maksimal 1 MB per file)
+              Otomatis dikompresi maksimal 1 MB/foto &amp; bebas blokir iframe
             </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                addFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
+
+            {/* Direct Gesture Labels + Live Camera Button */}
+            <div className="mt-5 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-center">
+              <label className="mes-btn-primary relative w-full cursor-pointer overflow-hidden px-4 py-2.5 sm:w-auto">
+                <Camera className="h-4 w-4 shrink-0" />
+                <span>Ambil Foto (Kamera HP)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  onChange={(e) => {
+                    addFiles(e.target.files, true);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setLiveCameraOpen(true)}
+                className="mes-btn-secondary w-full border-blue-500/40 px-4 py-2.5 text-blue-200 hover:border-blue-400 sm:w-auto"
+              >
+                <Video className="h-4 w-4 shrink-0 text-blue-400" />
+                <span>Kamera Live (Web)</span>
+              </button>
+
+              <label className="mes-btn-secondary relative w-full cursor-pointer overflow-hidden px-4 py-2.5 sm:w-auto">
+                <ImagePlus className="h-4 w-4 shrink-0 text-blue-400" />
+                <span>Pilih dari Galeri / File</span>
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  multiple
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  onChange={(e) => {
+                    addFiles(e.target.files, false);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+
+            <p className="mt-3 text-[11px] text-slate-500">
+              Di PC/Laptop juga dapat drag &amp; drop foto ke area ini.
+            </p>
+
             <input
               ref={replaceInputRef}
               type="file"
-              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              accept="image/*,.jpg,.jpeg,.png,.webp"
               className="hidden"
               onChange={handleReplaceFile}
             />
@@ -707,21 +838,6 @@ export function UploadReportModule({
           )}
         </div>
 
-        {/* Description */}
-        <div>
-          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-            Keterangan / Description *
-          </label>
-          <textarea
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Jelaskan kondisi line produksi, target output, isu safety/5S, atau temuan kualitas..."
-            className="mes-input"
-            required
-          />
-        </div>
-
         {/* Upload Progress Bar */}
         {submitting && (
           <div className="rounded-xl border border-blue-500/40 bg-blue-950/25 p-4">
@@ -743,7 +859,7 @@ export function UploadReportModule({
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-industrial-border pt-4">
           <div className="flex items-center gap-2 text-xs text-slate-400">
             <FolderOpen className="h-4 w-4 text-blue-400" />
-            <span>Waktu upload & metadata dicatat otomatis oleh server</span>
+            <span>Waktu upload &amp; metadata dicatat otomatis oleh server</span>
           </div>
 
           <button
@@ -754,7 +870,7 @@ export function UploadReportModule({
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Menyimpan ke Cloud Storage...
+                Menyimpan ke Data Base...
               </>
             ) : (
               <>
@@ -767,6 +883,76 @@ export function UploadReportModule({
           </button>
         </div>
       </form>
+
+      {/* Live Web Camera Modal (getUserMedia) */}
+      <Modal
+        open={liveCameraOpen}
+        onClose={() => setLiveCameraOpen(false)}
+        title="Kamera Langsung (Live Capture)"
+        subtitle={`Foto terjepret di sesi ini: ${capturedInSession} foto`}
+        maxWidthClass="max-w-xl"
+      >
+        <div className="space-y-4">
+          {cameraError ? (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-200">
+              <p className="font-semibold text-red-300">
+                Kamera Tidak Dapat Diakses
+              </p>
+              <p className="mt-1">{cameraError}</p>
+            </div>
+          ) : (
+            <div className="relative overflow-hidden rounded-xl border border-industrial-border bg-black">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="max-h-[60vh] w-full object-contain"
+              />
+              {cameraStarting && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 text-xs text-slate-300">
+                  <Loader2 className="h-7 w-7 animate-spin text-blue-400" />
+                  <span className="mt-2">Menghubungkan ke kamera...</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                setFacingMode((m) =>
+                  m === "environment" ? "user" : "environment"
+                )
+              }
+              className="mes-btn-secondary px-3.5 py-2.5 text-xs"
+            >
+              <SwitchCamera className="h-4 w-4 text-blue-400" />
+              Ganti Kamera ({facingMode === "environment" ? "Belakang" : "Depan"})
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLiveCameraOpen(false)}
+                className="mes-btn-secondary px-4 py-2.5 text-xs"
+              >
+                Selesai ({photos.length})
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(cameraError) || cameraStarting}
+                onClick={handleCaptureLivePhoto}
+                className="mes-btn-emerald px-5 py-2.5 text-xs"
+              >
+                <Camera className="h-4 w-4" />
+                Jepret Foto
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -16,8 +16,10 @@ import type { SessionUser } from "@/types/prms";
 
 export function LoginView({
   onLoginSuccess,
+  compact = false,
 }: {
   onLoginSuccess: (user: SessionUser) => void;
+  compact?: boolean;
 }) {
   const { showToast } = useToast();
   const [email, setEmail] = useState("");
@@ -63,6 +65,108 @@ export function LoginView({
       setLoading(false);
     }
   };
+
+  const formContent = (
+    <>
+      {!compact && (
+        <>
+          <h2 className="font-display text-xl font-semibold text-white">
+            Masuk ke Sistem PRMS
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Gunakan akun user atau email yang terdaftar oleh Administrator pabrik.
+          </p>
+        </>
+      )}
+
+      {errorMsg && (
+        <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+          {errorMsg}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className={compact ? "space-y-4" : "mt-6 space-y-4"}>
+        <div>
+          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
+            User / Email Pengguna
+          </label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="ADMIN atau admin@prms.id"
+              className="mes-input pl-10"
+              autoComplete="username"
+              required
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
+            Password
+          </label>
+          <div className="relative">
+            <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+            <input
+              type={showPass ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Masukkan password"
+              className="mes-input pl-10 pr-10"
+              autoComplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPass((v) => !v)}
+              className="absolute right-3 top-2.5 rounded p-1 text-slate-400 hover:text-white"
+              aria-label="Toggle password visibility"
+            >
+              {showPass ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="mes-btn-primary mt-2 w-full py-3"
+        >
+          {loading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Memverifikasi Sesi...
+            </>
+          ) : (
+            "Login ke Dashboard"
+          )}
+        </button>
+      </form>
+
+      <div className="mt-5 rounded-xl border border-industrial-border bg-industrial-surface/80 p-3.5 text-xs text-slate-400">
+        <p className="font-semibold text-slate-300">
+          Catatan Akun Admin:
+        </p>
+        <p className="mt-1">
+          Akun awal Admin: <code className="text-blue-400">admin@prms.id</code>{" "}
+          (atau <code className="text-blue-400">ADMIN</code> setelah{" "}
+          <code className="text-slate-300">resetAkunAdmin()</code>) /{" "}
+          <code className="text-blue-400">Admin@123</code>.
+        </p>
+      </div>
+    </>
+  );
+
+  if (compact) {
+    return <div>{formContent}</div>;
+  }
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-industrial-bg px-4 py-10">
@@ -110,97 +214,7 @@ export function LoginView({
         </div>
 
         {/* Right Login Form */}
-        <div className="p-7 sm:p-9 lg:col-span-3">
-          <h2 className="font-display text-xl font-semibold text-white">
-            Masuk ke Sistem PRMS
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Gunakan akun user atau email yang terdaftar oleh Administrator pabrik.
-          </p>
-
-          {errorMsg && (
-            <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
-              {errorMsg}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-                User / Email Pengguna
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ADMIN atau admin@prms.id"
-                  className="mes-input pl-10"
-                  autoComplete="username"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-300">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-                <input
-                  type={showPass ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan password"
-                  className="mes-input pl-10 pr-10"
-                  autoComplete="current-password"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3 top-2.5 rounded p-1 text-slate-400 hover:text-white"
-                  aria-label="Toggle password visibility"
-                >
-                  {showPass ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="mes-btn-primary mt-2 w-full py-3"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Memverifikasi Sesi...
-                </>
-              ) : (
-                "Login ke Dashboard"
-              )}
-            </button>
-          </form>
-
-          <div className="mt-6 rounded-xl border border-industrial-border bg-industrial-surface/80 p-3.5 text-xs text-slate-400">
-            <p className="font-semibold text-slate-300">
-              Catatan Deployment Awal (`setupPRMS()`):
-            </p>
-            <p className="mt-1">
-              Akun awal Admin: <code className="text-blue-400">admin@prms.id</code>{" "}
-              (atau <code className="text-blue-400">ADMIN</code> setelah{" "}
-              <code className="text-slate-300">resetAkunAdmin()</code>) /{" "}
-              <code className="text-blue-400">Admin@123</code>.
-            </p>
-          </div>
-        </div>
+        <div className="p-7 sm:p-9 lg:col-span-3">{formContent}</div>
       </div>
     </div>
   );

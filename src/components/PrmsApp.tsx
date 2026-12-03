@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { AppShell, type MenuKey } from "@/components/AppShell";
 import { LoginView } from "@/components/LoginView";
 import { ReportDetailModal } from "@/components/ReportDetailModal";
+import { Modal } from "@/components/ui/Modal";
 import { DashboardModule } from "@/components/modules/DashboardModule";
 import { UploadReportModule } from "@/components/modules/UploadReportModule";
 import { ReportMonitoringModule } from "@/components/modules/ReportMonitoringModule";
@@ -21,14 +22,26 @@ import type {
   SessionUser,
 } from "@/types/prms";
 
+const PUBLIC_GL_USER: SessionUser = {
+  userId: "PUBLIC-GL",
+  email: "",
+  fullName: "Group Leader",
+  role: "PUBLIC_GL",
+  glId: "",
+  isActive: true,
+};
+
 export function PrmsApp({
   initialUser,
 }: {
   initialUser: SessionUser | null;
 }) {
   const { showToast } = useToast();
-  const [user, setUser] = useState<SessionUser | null>(initialUser);
-  const [activeMenu, setActiveMenu] = useState<MenuKey>("dashboard");
+  const [user, setUser] = useState<SessionUser>(initialUser || PUBLIC_GL_USER);
+  const [activeMenu, setActiveMenu] = useState<MenuKey>(
+    initialUser ? "dashboard" : "upload"
+  );
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [masterData, setMasterData] = useState<MasterDataResponse | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loadingMaster, setLoadingMaster] = useState(false);
@@ -73,32 +86,30 @@ export function PrmsApp({
   );
 
   useEffect(() => {
-    if (user) {
-      loadMasterAndNotifications(user, false);
-    }
+    loadMasterAndNotifications(user, false);
   }, [user, loadMasterAndNotifications]);
 
   // Listen 401 unauthorized event
   useEffect(() => {
     const onUnauth = () => {
       invalidateCache();
-      setUser(null);
-      setMasterData(null);
-      showToast("warning", "Sesi Berakhir", "Silakan login kembali.");
+      setUser(PUBLIC_GL_USER);
+      setActiveMenu("upload");
+      setLoginModalOpen(true);
+      showToast("warning", "Sesi Berakhir", "Silakan Login Admin kembali.");
     };
     window.addEventListener("prms:unauthorized", onUnauth);
     return () => window.removeEventListener("prms:unauthorized", onUnauth);
   }, [showToast]);
 
   const handleManualRefresh = () => {
-    if (!user) return;
     invalidateCache();
     setRefreshToken((n) => n + 1);
     loadMasterAndNotifications(user, true);
   };
 
   const handleMarkAllRead = async () => {
-    if (!user) return;
+    if (user.role === "PUBLIC_GL") return;
     try {
       await gasFetch("markNotificationRead", { markAll: true });
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
@@ -108,22 +119,10 @@ export function PrmsApp({
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     invalidateCache();
-    setUser(null);
-    setMasterData(null);
-    setActiveMenu("dashboard");
+    setUser(PUBLIC_GL_USER);
+    setActiveMenu("upload");
+    setRefreshToken((n) => n + 1);
   };
-
-  if (!user) {
-    return (
-      <LoginView
-        onLoginSuccess={(loggedUser) => {
-          invalidateCache();
-          setUser(loggedUser);
-          setActiveMenu("dashboard");
-        }}
-      />
-    );
-  }
 
   return (
     <AppShell
@@ -134,6 +133,7 @@ export function PrmsApp({
       refreshing={loadingMaster}
       notifications={notifications}
       onMarkAllRead={handleMarkAllRead}
+      onOpenLogin={() => setLoginModalOpen(true)}
       onLogout={handleLogout}
     >
       {configError ? (
@@ -160,6 +160,7 @@ export function PrmsApp({
           {activeMenu === "dashboard" && (
             <DashboardModule
               user={user}
+              masterData={masterData}
               refreshToken={refreshToken}
               onOpenReportDetail={setDetailReportId}
               onNavigateUpload={() => setActiveMenu("upload")}
@@ -232,6 +233,25 @@ export function PrmsApp({
         onClose={() => setDetailReportId(null)}
         onDeleted={handleManualRefresh}
       />
+
+      <Modal
+        open={loginModalOpen}
+        onClose={() => setLoginModalOpen(false)}
+        title="Login Admin / Management"
+        subtitle="Masuk untuk membuka menu manajemen & pengaturan sistem"
+        maxWidthClass="max-w-md"
+      >
+        <LoginView
+          compact
+          onLoginSuccess={(loggedUser) => {
+            invalidateCache();
+            setUser(loggedUser);
+            setLoginModalOpen(false);
+            setActiveMenu("dashboard");
+            setRefreshToken((n) => n + 1);
+          }}
+        />
+      </Modal>
     </AppShell>
   );
 }

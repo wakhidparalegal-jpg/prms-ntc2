@@ -79,4 +79,155 @@
   .mes-table tbody tr {
     @apply transition-colors duration-150 hover:bg-blue-950/25;
   }
+
+  /* Matriks Kepatuhan Upload GL per Tanggal (1 Bulan) */
+  .matrix-scroll-wrap {
+    width: 100%;
+    overflow: auto;
+    max-height: 560px;
+    border-radius: 0.75rem;
+    border: 1px solid #1e2d4a;
+    background: rgba(11, 17, 32, 0.9);
+  }
+
+  .matrix-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+  }
+
+  .matrix-table th,
+  .matrix-table td {
+    border-bottom: 1px solid rgba(30, 45, 74, 0.65);
+    border-right: 1px solid rgba(30, 45, 74, 0.4);
+    padding: 0.42rem 0.28rem;
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .matrix-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: #131d33;
+    border-bottom: 1px solid #1e2d4a;
+    color: #cbd5e1;
+    font-weight: 600;
+  }
+
+  .matrix-table thead th.matrix-col-today {
+    background: rgba(37, 99, 235, 0.28);
+    color: #ffffff;
+  }
+
+  .matrix-sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 15;
+    background: #0e1628;
+    text-align: left !important;
+    padding: 0.5rem 0.75rem !important;
+    min-width: 185px;
+    max-width: 230px;
+    box-shadow: 6px 0 14px rgba(2, 6, 23, 0.65);
+  }
+
+  .matrix-table thead th.matrix-sticky-col {
+    z-index: 30;
+    background: #131d33;
+  }
+
+  .matrix-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    z-index: 18;
+    background: #111b30;
+    border-top: 1px solid #1e2d4a;
+    border-bottom: none;
+    font-size: 10px;
+    font-weight: 600;
+    color: #94a3b8;
+  }
+
+  .matrix-table tfoot td.matrix-sticky-col {
+    z-index: 28;
+    background: #111b30;
+  }
+
+  .matrix-table tbody tr:hover td {
+    background: rgba(30, 58, 138, 0.16);
+  }
+
+  .matrix-table tbody tr:hover td.matrix-sticky-col {
+    background: #14203b;
+  }
+
+  .mx-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 0.42rem;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+
+  .mx-cell-btn {
+    cursor: pointer;
+  }
+
+  .mx-cell-btn:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+  }
+
+  .mx-done {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: rgba(16, 185, 129, 0.55);
+    color: #6ee7b7;
+  }
+
+  .mx-late {
+    background: rgba(245, 158, 11, 0.2);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fcd34d;
+  }
+
+  .mx-miss {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: rgba(239, 68, 68, 0.6);
+    color: #fca5a5;
+  }
+
+  .mx-off {
+    background: rgba(51, 65, 85, 0.25);
+    border-color: rgba(71, 85, 105, 0.35);
+    color: #64748b;
+    font-weight: 500;
+  }
+
+  .mx-future {
+    background: rgba(15, 23, 42, 0.5);
+    border-color: rgba(30, 45, 74, 0.45);
+    color: #475569;
+    font-weight: 400;
+  }
+
+  @media (max-width: 640px) {
+    .matrix-sticky-col {
+      min-width: 145px;
+      max-width: 165px;
+      padding: 0.42rem 0.55rem !important;
+    }
+    .mx-cell {
+      width: 24px;
+      height: 24px;
+      font-size: 10px;
+    }
+  }
 }

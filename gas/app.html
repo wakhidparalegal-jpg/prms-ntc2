@@ -10,7 +10,7 @@
     glId: ''
   };
 
-  var STORAGE_PREFIX = 'prms_swr_v3_';
+  var STORAGE_PREFIX = 'prms_swr_v4_';
   var IMG_CACHE_NAME = 'prms-img-v2';
   var MAX_IMAGE_BYTES = 1 * 1024 * 1024;
   var STALE_MS = 30000;
@@ -24,6 +24,7 @@
     charts: [],
     notifications: [],
     dashboardDate: '',
+    dashMatrix: { month: '', shiftId: '', filterMode: 'all', search: '' },
     dashboardTimer: null,
     monState: { date: '', month: '', deptId: '', shiftId: '', glId: '', status: '' },
     histState: { search: '', date: '', month: '', year: '', shiftId: '', areaId: '', page: 1 },
@@ -386,9 +387,50 @@
     });
   }
 
-  function compressImageToMaxBytes(file, maxBytes) {
-    if (!file || file.size <= maxBytes) {
-      return Promise.resolve({ file: file, compressed: false, originalSize: file ? file.size : 0 });
+  var STANDARD_UPLOAD_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+
+  function buildCameraFileName(ext) {
+    var now = new Date();
+    var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+    var stamp = String(now.getFullYear()) + pad(now.getMonth() + 1) + pad(now.getDate()) + '_' +
+      pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+    var rand = Math.floor(100 + Math.random() * 900);
+    return 'KAMERA_' + stamp + '_' + rand + (ext || '.jpg');
+  }
+
+  function resolveUploadFileName(origName, outExt, fromCamera) {
+    var rawName = String(origName || '').trim();
+    if (fromCamera && (!rawName || /^(image|photo|capture|camera|img)(\.[^.]+)?$/i.test(rawName))) {
+      return buildCameraFileName(outExt);
+    }
+    var baseName = (rawName || 'photo').replace(/\.[^.]+$/, '');
+    return baseName + outExt;
+  }
+
+  function isSupportedImageFile(file, fromCamera) {
+    if (!file) return false;
+    var mime = String(file.type || '').toLowerCase();
+    if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].indexOf(mime) !== -1) return true;
+    if (fromCamera && (mime === '' || mime.indexOf('image/') === 0)) return true;
+    if (!mime && /\.(jpe?g|png|webp)$/i.test(String(file.name || ''))) return true;
+    return false;
+  }
+
+  function compressImageToMaxBytes(file, maxBytes, options) {
+    var opts = options || {};
+    var fromCamera = !!opts.fromCamera;
+    var rawMime = String((file && file.type) || '').toLowerCase();
+    var normMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    var isStdMime = STANDARD_UPLOAD_MIMES.indexOf(normMime) !== -1;
+
+    if (file && file.size <= maxBytes && isStdMime) {
+      var stdExt = normMime === 'image/webp' ? '.webp' : (normMime === 'image/png' ? '.png' : '.jpg');
+      var cleanName = resolveUploadFileName(file.name, stdExt, fromCamera);
+      if (normMime !== rawMime || cleanName !== file.name) {
+        var wrappedFile = new File([file], cleanName, { type: normMime, lastModified: file.lastModified || Date.now() });
+        return Promise.resolve({ file: wrappedFile, compressed: false, originalSize: file.size });
+      }
+      return Promise.resolve({ file: file, compressed: false, originalSize: file.size });
     }
     return new Promise(function(resolve, reject) {
       var objUrl = URL.createObjectURL(file);
@@ -402,10 +444,9 @@
             reject(new Error('Dimensi gambar tidak valid: ' + file.name));
             return;
           }
-          var outMime = (file.type && file.type.toLowerCase() === 'image/webp') ? 'image/webp' : 'image/jpeg';
+          var outMime = (normMime === 'image/webp') ? 'image/webp' : 'image/jpeg';
           var outExt = outMime === 'image/webp' ? '.webp' : '.jpg';
-          var baseName = String(file.name || 'photo').replace(/\.[^.]+$/, '');
-          var outName = baseName + outExt;
+          var outName = resolveUploadFileName(file.name, outExt, fromCamera);
 
           var canvas = document.createElement('canvas');
           var ctx = canvas.getContext('2d');
@@ -426,14 +467,18 @@
             });
           }
 
-          var attempts = [
+          var attempts = [];
+          if (!isStdMime && file.size <= maxBytes) {
+            attempts.push({ scale: baseScale, q: 0.92 });
+          }
+          attempts = attempts.concat([
             { scale: baseScale, q: 0.85 },
             { scale: baseScale, q: 0.72 },
             { scale: baseScale, q: 0.58 },
             { scale: baseScale * 0.75, q: 0.65 },
             { scale: baseScale * 0.55, q: 0.60 },
             { scale: baseScale * 0.40, q: 0.50 }
-          ];
+          ]);
 
           var idx = 0;
           function nextAttempt() {
@@ -449,7 +494,7 @@
               }
               if (blob.size <= maxBytes) {
                 var outFile = new File([blob], outName, { type: outMime, lastModified: Date.now() });
-                resolve({ file: outFile, compressed: true, originalSize: file.size });
+                resolve({ file: outFile, compressed: file.size > maxBytes, originalSize: file.size });
               } else {
                 nextAttempt();
               }
@@ -511,7 +556,14 @@
     });
   }
 
-  function openModal(title, subtitle, bodyHtml) {
+  var ACTIVE_MODAL_CLEANUP = null;
+
+  function openModal(title, subtitle, bodyHtml, onCleanup) {
+    if (ACTIVE_MODAL_CLEANUP) {
+      try { ACTIVE_MODAL_CLEANUP(); } catch (e) {}
+      ACTIVE_MODAL_CLEANUP = null;
+    }
+    ACTIVE_MODAL_CLEANUP = typeof onCleanup === 'function' ? onCleanup : null;
     document.getElementById('app-modal-title').textContent = title;
     document.getElementById('app-modal-subtitle').textContent = subtitle || '';
     document.getElementById('app-modal-body').innerHTML = bodyHtml;
@@ -519,6 +571,10 @@
   }
 
   function closeModal() {
+    if (ACTIVE_MODAL_CLEANUP) {
+      try { ACTIVE_MODAL_CLEANUP(); } catch (e) {}
+      ACTIVE_MODAL_CLEANUP = null;
+    }
     document.getElementById('app-modal').classList.add('hidden-view');
     document.getElementById('app-modal-body').innerHTML = '';
   }
@@ -767,6 +823,7 @@
   function syncDatesFromMaster() {
     if (!STATE.master) return;
     if (!STATE.dashboardDate) STATE.dashboardDate = STATE.master.today;
+    if (!STATE.dashMatrix.month) STATE.dashMatrix.month = STATE.master.today.substring(0, 7);
     if (!STATE.monState.date) {
       STATE.monState.date = STATE.master.today;
       STATE.monState.month = STATE.master.today.substring(0, 7);
@@ -829,9 +886,43 @@
     });
   }
 
+  function openMobileSidebar() {
+    var sidebar = document.getElementById('app-sidebar');
+    var backdrop = document.getElementById('sidebar-backdrop');
+    var toggleBtn = document.getElementById('mobile-sidebar-toggle');
+    if (sidebar) {
+      sidebar.classList.remove('-translate-x-full');
+      sidebar.classList.add('translate-x-0', 'sidebar-open');
+    }
+    if (backdrop) backdrop.classList.remove('hidden-view');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeMobileSidebar() {
+    var sidebar = document.getElementById('app-sidebar');
+    var backdrop = document.getElementById('sidebar-backdrop');
+    var toggleBtn = document.getElementById('mobile-sidebar-toggle');
+    if (sidebar) {
+      sidebar.classList.add('-translate-x-full');
+      sidebar.classList.remove('translate-x-0', 'sidebar-open');
+    }
+    if (backdrop) backdrop.classList.add('hidden-view');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleMobileSidebar() {
+    var sidebar = document.getElementById('app-sidebar');
+    if (sidebar && sidebar.classList.contains('sidebar-open')) {
+      closeMobileSidebar();
+    } else {
+      openMobileSidebar();
+    }
+  }
+
   function switchMenu(key) {
     STATE.activeMenu = key;
     document.getElementById('mobile-more-backdrop').classList.add('hidden-view');
+    closeMobileSidebar();
     renderNav();
     renderActiveModule(false);
   }
@@ -854,19 +945,33 @@
   }
 
   // ============================================================================
-  // MODUL 1: DASHBOARD (6 CARDS + 5 CHARTS + STATUS TABLE + AUTO-REFRESH)
+  // MODUL 1: DASHBOARD (6 CARDS + 4 CHARTS + MATRIKS BULANAN + STATUS TABLE)
   // ============================================================================
   function renderDashboard(force) {
     var dateParam = STATE.dashboardDate || STATE.master.today;
-    var cKey = 'dashboard:' + STATE.user.userId + ':' + dateParam;
+    var mxMonth = (STATE.dashMatrix && STATE.dashMatrix.month) || dateParam.substring(0, 7);
+    var isDefaultMx = mxMonth === dateParam.substring(0, 7);
+    var cKey = isDefaultMx
+      ? ('dashboard:' + STATE.user.userId + ':' + dateParam)
+      : ('dashboard:' + STATE.user.userId + ':' + dateParam + ':' + mxMonth);
+    var reqPayload = isDefaultMx
+      ? { date: dateParam }
+      : { date: dateParam, matrixMonth: mxMonth };
 
-    swrFetch('getDashboardData', { date: dateParam }, cKey, function(res) {
+    swrFetch('getDashboardData', reqPayload, cKey, function(res) {
       if (STATE.activeMenu === 'dashboard') drawDashboardUI(res);
     }, force);
 
     STATE.dashboardTimer = setInterval(function() {
       if (STATE.activeMenu === 'dashboard') {
-        gasCall('getDashboardData', { date: STATE.dashboardDate || STATE.master.today }, 'dashboard:' + STATE.user.userId + ':' + (STATE.dashboardDate || STATE.master.today), true)
+        var curDate = STATE.dashboardDate || STATE.master.today;
+        var curMx = (STATE.dashMatrix && STATE.dashMatrix.month) || curDate.substring(0, 7);
+        var isDef = curMx === curDate.substring(0, 7);
+        var pollKey = isDef
+          ? ('dashboard:' + STATE.user.userId + ':' + curDate)
+          : ('dashboard:' + STATE.user.userId + ':' + curDate + ':' + curMx);
+        var pollPayload = isDef ? { date: curDate } : { date: curDate, matrixMonth: curMx };
+        gasCall('getDashboardData', pollPayload, pollKey, true)
           .then(function(res) {
             if (STATE.activeMenu === 'dashboard') drawDashboardUI(res);
           }).catch(function() {});
@@ -874,9 +979,192 @@
     }, 45000);
   }
 
+  function getFilteredMatrixRows(matrix) {
+    var rows = (matrix && matrix.rows) ? matrix.rows : [];
+    var mxState = STATE.dashMatrix || {};
+    var shiftFilter = mxState.shiftId || '';
+    var modeFilter = mxState.filterMode || 'all';
+    var q = String(mxState.search || '').trim().toLowerCase();
+
+    return rows.filter(function(r) {
+      if (shiftFilter && r.shiftId !== shiftFilter) return false;
+      if (modeFilter === 'missed' && !(r.missedDays > 0)) return false;
+      if (modeFilter === 'late' && !(r.lateDays > 0)) return false;
+      if (modeFilter === 'perfect' && !(r.requiredDays > 0 && r.missedDays === 0)) return false;
+      if (q) {
+        var hay = (String(r.glName || '') + ' ' + normalizeNikClient(r.employeeId) + ' ' + String(r.areaName || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function buildDashboardMatrixContent(matrix, targetDate) {
+    if (!matrix || !matrix.days || !matrix.days.length) {
+      return {
+        summaryHtml: '',
+        tableHtml: '<div class="py-8 text-center text-xs text-slate-400">Memuat matriks kepatuhan bulanan...</div>'
+      };
+    }
+
+    var filteredRows = getFilteredMatrixRows(matrix);
+    var allRows = matrix.rows || [];
+    var totalGlCount = allRows.length;
+    var missedGlCount = allRows.filter(function(r) { return r.missedDays > 0; }).length;
+    var perfectGlCount = allRows.filter(function(r) { return r.requiredDays > 0 && r.missedDays === 0; }).length;
+
+    var summaryHtml =
+      '<span class="badge-pill badge-good">Total GL: ' + totalGlCount + '</span>' +
+      '<span class="badge-pill badge-pending">Ada Tidak Upload: ' + missedGlCount + ' GL</span>' +
+      '<span class="badge-pill badge-done">100% Patuh: ' + perfectGlCount + ' GL</span>' +
+      '<span class="badge-pill badge-off">Ditampilkan: ' + filteredRows.length + ' GL</span>';
+
+    var tHtml = '<table class="matrix-table"><thead><tr>' +
+      '<th class="matrix-sticky-col">Group Leader</th>';
+
+    var days = matrix.days;
+    for (var d = 0; d < days.length; d++) {
+      var dm = days[d];
+      var isFocusDay = dm.d === matrix.today || dm.d === targetDate;
+      var thCls = isFocusDay ? 'matrix-col-today' : (dm.hol ? 'text-amber-300/80' : '');
+      tHtml += '<th class="' + thCls + '" title="' + esc(dm.d + ' (' + dm.day + ')' + (dm.hol ? ' - Libur' : '')) + '">' +
+        '<div class="text-[11px] leading-tight">' + (dm.num < 10 ? '0' + dm.num : dm.num) + '</div>' +
+        '<div class="text-[9px] font-normal opacity-75">' + esc(dm.day) + '</div></th>';
+    }
+
+    tHtml += '<th class="px-2.5 text-[10px]">Upload</th>' +
+      '<th class="px-2.5 text-[10px]">Tidak</th>' +
+      '<th class="px-2.5 text-[10px]">Patuh</th></tr></thead><tbody>';
+
+    if (!filteredRows.length) {
+      tHtml += '<tr><td colspan="' + (days.length + 4) + '" class="py-8 text-center text-xs text-slate-400">Tidak ada Group Leader yang cocok dengan filter.</td></tr>';
+    } else {
+      for (var i = 0; i < filteredRows.length; i++) {
+        var r = filteredRows[i];
+        var pctCls = r.compliancePct >= 95 ? 'text-emerald-400' : (r.compliancePct >= 80 ? 'text-amber-300' : 'text-red-400');
+        tHtml += '<tr>' +
+          '<td class="matrix-sticky-col">' +
+          '<div class="truncate font-semibold text-white text-xs" title="' + esc(r.glName) + '">' + esc(r.glName) + '</div>' +
+          '<div class="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-400">' +
+          '<span>' + esc(normalizeNikClient(r.employeeId)) + '</span>' +
+          shiftBadgeHtml({ shiftCode: r.shiftCode, shiftName: r.shiftName }) +
+          '</div></td>';
+
+        for (var c = 0; c < days.length; c++) {
+          var cell = (r.cells && r.cells[c]) ? r.cells[c] : { s: 'F' };
+          var dayInfo = days[c];
+          var cls = 'mx-future';
+          var txt = '&middot;';
+          var statusText = 'Belum Berjalan';
+
+          if (cell.s === 'D') {
+            cls = 'mx-done';
+            txt = cell.p ? String(cell.p) : '&#10003;';
+            statusText = 'Sudah Upload (' + (cell.p || 0) + ' foto' + (cell.t ? ', jam ' + cell.t : '') + ')';
+          } else if (cell.s === 'L') {
+            cls = 'mx-late';
+            txt = cell.p ? String(cell.p) : '!';
+            statusText = 'Upload Terlambat (' + (cell.p || 0) + ' foto' + (cell.t ? ', jam ' + cell.t : '') + ')';
+          } else if (cell.s === 'P') {
+            cls = 'mx-late';
+            txt = '!';
+            statusText = 'Laporan Parsial (0 foto)';
+          } else if (cell.s === 'X') {
+            cls = 'mx-miss';
+            txt = '&#10005;';
+            statusText = 'TIDAK UPLOAD';
+          } else if (cell.s === 'O') {
+            cls = 'mx-off';
+            txt = '-';
+            statusText = dayInfo.hol ? 'Hari Libur' : 'Jadwal Off';
+          }
+
+          var tip = r.glName + ' | ' + dayInfo.d + ' (' + dayInfo.day + ') | ' + statusText;
+          if (cell.r) {
+            tHtml += '<td><button type="button" data-mx-report="' + esc(cell.r) + '" class="mx-cell mx-cell-btn ' + cls + '" title="' + esc(tip + ' - Klik lihat foto') + '">' + txt + '</button></td>';
+          } else {
+            tHtml += '<td><span class="mx-cell ' + cls + '" title="' + esc(tip) + '">' + txt + '</span></td>';
+          }
+        }
+
+        tHtml += '<td class="whitespace-nowrap px-2 font-semibold text-emerald-400">' + r.uploadedDays + '/' + r.requiredDays + '</td>' +
+          '<td class="whitespace-nowrap px-2 font-bold ' + (r.missedDays > 0 ? 'text-red-400' : 'text-slate-500') + '">' + r.missedDays + '</td>' +
+          '<td class="whitespace-nowrap px-2 font-display font-bold ' + pctCls + '">' + Number(r.compliancePct).toFixed(0) + '%</td>' +
+          '</tr>';
+      }
+    }
+
+    tHtml += '</tbody><tfoot><tr><td class="matrix-sticky-col text-slate-300">Total Upload Harian</td>';
+    for (var f = 0; f < days.length; f++) {
+      var dMeta = days[f];
+      var colUploaded = 0;
+      var colRequired = 0;
+      for (var fr = 0; fr < filteredRows.length; fr++) {
+        var fCell = filteredRows[fr].cells && filteredRows[fr].cells[f];
+        if (!fCell) continue;
+        if (fCell.s === 'D' || fCell.s === 'L') {
+          colUploaded++;
+          colRequired++;
+        } else if (fCell.s === 'X' || fCell.s === 'P') {
+          colRequired++;
+        }
+      }
+      if (dMeta.fut && colUploaded === 0) {
+        tHtml += '<td class="text-slate-600">&middot;</td>';
+      } else if (colRequired === 0 && colUploaded === 0) {
+        tHtml += '<td class="text-slate-500">-</td>';
+      } else {
+        var allOk = colUploaded >= colRequired && colRequired > 0;
+        tHtml += '<td class="' + (allOk ? 'text-emerald-400' : (colUploaded === 0 ? 'text-red-400' : 'text-amber-300')) + '">' + colUploaded + '/' + colRequired + '</td>';
+      }
+    }
+    tHtml += '<td colspan="3" class="px-2 text-right text-slate-400">Bulan ' + esc(matrix.month) + '</td></tr></tfoot></table>';
+
+    return { summaryHtml: summaryHtml, tableHtml: tHtml };
+  }
+
+  function exportMonthlyMatrixExcel(matrix) {
+    if (!matrix || !matrix.days || !matrix.rows) return;
+    var filteredRows = getFilteredMatrixRows(matrix);
+    var days = matrix.days;
+    var exportRows = filteredRows.map(function(r) {
+      var obj = {
+        NIK: normalizeNikClient(r.employeeId),
+        'Group Leader': r.glName,
+        Shift: r.shiftName,
+        Area: r.areaName
+      };
+      for (var i = 0; i < days.length; i++) {
+        var dm = days[i];
+        var colName = (dm.num < 10 ? '0' + dm.num : String(dm.num)) + ' (' + dm.day + ')';
+        var c = (r.cells && r.cells[i]) ? r.cells[i] : { s: 'F' };
+        if (c.s === 'D') obj[colName] = 'UPLOAD (' + (c.p || 0) + ')';
+        else if (c.s === 'L') obj[colName] = 'TERLAMBAT (' + (c.p || 0) + ')';
+        else if (c.s === 'P') obj[colName] = 'PARSIAL (0)';
+        else if (c.s === 'X') obj[colName] = 'TIDAK UPLOAD';
+        else if (c.s === 'O') obj[colName] = 'LIBUR';
+        else obj[colName] = '-';
+      }
+      obj['Total Upload'] = r.uploadedDays;
+      obj['Hari Wajib'] = r.requiredDays;
+      obj['Tidak Upload'] = r.missedDays;
+      obj['Kepatuhan (%)'] = r.compliancePct;
+      return obj;
+    });
+    exportExcel('PRMS_Kepatuhan_Upload_' + matrix.month, 'Matriks ' + matrix.month, exportRows);
+  }
+
   function drawDashboardUI(data) {
     destroyCharts();
     var s = data.summary;
+    var activeShifts = (STATE.master && STATE.master.shifts ? STATE.master.shifts : []).filter(function(sh) { return sh.isActive; });
+    var mxData = data.monthlyUploadMatrix || null;
+    if (mxData && mxData.month) {
+      STATE.dashMatrix.month = mxData.month;
+    } else if (!STATE.dashMatrix.month && data.targetDate) {
+      STATE.dashMatrix.month = data.targetDate.substring(0, 7);
+    }
+
     var cards = [
       { label: 'Total Group Leader', val: s.totalGroupLeaders, sub: 'GL aktif terjadwal', cls: 'text-blue-400' },
       { label: 'Sudah Upload Hari Ini', val: s.uploadedToday, sub: s.lateOrPartialToday + ' terlambat/parsial', cls: 'text-emerald-400' },
@@ -913,10 +1201,50 @@
     html += '</div>';
 
     // Charts Row 2
-    html += '<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">';
-    html += '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Perbandingan Kepatuhan per GL</h3><div class="mt-4 h-64"><canvas id="chart-gl-comp"></canvas></div></div>';
+    html += '<div class="grid grid-cols-1 gap-5 lg:grid-cols-2">';
     html += '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Tren Upload Laporan &amp; Foto Harian</h3><div class="mt-4 h-64"><canvas id="chart-daily-trend"></canvas></div></div>';
     html += '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">GL Sudah vs Belum Upload</h3><div class="mt-4 h-64"><canvas id="chart-pie-ratio"></canvas></div></div>';
+    html += '</div>';
+
+    // Full-Width Matriks Kepatuhan Upload Gambar per Tanggal (1 Bulan)
+    var mxRendered = buildDashboardMatrixContent(mxData, data.targetDate);
+    var mxState = STATE.dashMatrix;
+    html += '<div class="mes-card p-5 space-y-4">';
+    html += '<div class="flex flex-wrap items-start justify-between gap-3">' +
+      '<div>' +
+      '<h3 class="font-display text-base font-semibold text-white">Kepatuhan Upload Gambar Laporan Produksi per Tanggal (1 Bulan)</h3>' +
+      '<p class="mt-0.5 text-xs text-slate-400">Ketahuan langsung siapa yang upload dan siapa yang tidak upload per tanggal. Klik sel hijau/kuning untuk melihat foto laporan.</p>' +
+      '</div>' +
+      '<button id="dash-mx-xlsx" type="button" class="mes-btn mes-btn-emerald py-1.5 px-3 text-xs">Export Excel Matriks</button>' +
+      '</div>';
+
+    html += '<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">' +
+      '<div><label class="mb-1 block text-[11px] text-slate-400">Bulan Matriks</label><input id="dash-mx-month" type="month" value="' + esc(mxState.month) + '" class="mes-input py-1.5 text-xs" /></div>' +
+      '<div><label class="mb-1 block text-[11px] text-slate-400">Filter Shift</label><select id="dash-mx-shift" class="mes-input py-1.5 text-xs"><option value="">Semua Shift</option>' +
+      activeShifts.map(function(sh) {
+        return '<option value="' + esc(sh.shiftId) + '"' + (mxState.shiftId === sh.shiftId ? ' selected' : '') + '>' + esc(sh.shiftName) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div><label class="mb-1 block text-[11px] text-slate-400">Filter Kepatuhan</label><select id="dash-mx-mode" class="mes-input py-1.5 text-xs">' +
+      '<option value="all"' + (mxState.filterMode === 'all' ? ' selected' : '') + '>Semua Group Leader</option>' +
+      '<option value="missed"' + (mxState.filterMode === 'missed' ? ' selected' : '') + '>Pernah Tidak Upload</option>' +
+      '<option value="late"' + (mxState.filterMode === 'late' ? ' selected' : '') + '>Ada Upload Terlambat</option>' +
+      '<option value="perfect"' + (mxState.filterMode === 'perfect' ? ' selected' : '') + '>100% Patuh Upload</option>' +
+      '</select></div>' +
+      '<div><label class="mb-1 block text-[11px] text-slate-400">Cari Nama / NIK GL</label><input id="dash-mx-search" type="search" value="' + esc(mxState.search) + '" placeholder="Ketik nama atau NIK..." class="mes-input py-1.5 text-xs" /></div>' +
+      '</div>';
+
+    html += '<div class="flex flex-wrap items-center justify-between gap-3 border-y border-[#1e2d4a] py-2.5 text-[11px]">' +
+      '<div class="flex flex-wrap items-center gap-3 text-slate-300">' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-done" style="width:20px;height:20px;font-size:10px;">2</span> Upload Tepat Waktu (jml foto)</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-late" style="width:20px;height:20px;font-size:10px;">1</span> Upload Terlambat</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-miss" style="width:20px;height:20px;font-size:10px;">&#10005;</span> Tidak Upload</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-off" style="width:20px;height:20px;font-size:10px;">-</span> Libur / Off</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-future" style="width:20px;height:20px;font-size:10px;">&middot;</span> Belum Berjalan</span>' +
+      '</div>' +
+      '<div id="dash-mx-summary" class="flex flex-wrap items-center gap-1.5">' + mxRendered.summaryHtml + '</div>' +
+      '</div>';
+
+    html += '<div id="dash-mx-table-wrap" class="matrix-scroll-wrap">' + mxRendered.tableHtml + '</div>';
     html += '</div>';
 
     // Status Table
@@ -949,10 +1277,49 @@
 
     document.getElementById('dash-date-input').onchange = function(e) {
       STATE.dashboardDate = e.target.value;
+      if (STATE.dashboardDate) {
+        STATE.dashMatrix.month = STATE.dashboardDate.substring(0, 7);
+      }
       renderDashboard(false);
     };
     var upBtn = document.getElementById('dash-go-upload');
     if (upBtn) upBtn.onclick = function() { switchMenu('upload'); };
+
+    function refreshMatrixOnly() {
+      var resMx = buildDashboardMatrixContent(mxData, data.targetDate);
+      var sumEl = document.getElementById('dash-mx-summary');
+      var tblEl = document.getElementById('dash-mx-table-wrap');
+      if (sumEl) sumEl.innerHTML = resMx.summaryHtml;
+      if (tblEl) tblEl.innerHTML = resMx.tableHtml;
+    }
+
+    document.getElementById('dash-mx-month').onchange = function(e) {
+      if (!e.target.value) return;
+      STATE.dashMatrix.month = e.target.value;
+      renderDashboard(false);
+    };
+    document.getElementById('dash-mx-shift').onchange = function(e) {
+      STATE.dashMatrix.shiftId = e.target.value;
+      refreshMatrixOnly();
+    };
+    document.getElementById('dash-mx-mode').onchange = function(e) {
+      STATE.dashMatrix.filterMode = e.target.value;
+      refreshMatrixOnly();
+    };
+    document.getElementById('dash-mx-search').oninput = function(e) {
+      STATE.dashMatrix.search = e.target.value;
+      refreshMatrixOnly();
+    };
+    document.getElementById('dash-mx-xlsx').onclick = function() {
+      exportMonthlyMatrixExcel(mxData);
+    };
+    document.getElementById('dash-mx-table-wrap').onclick = function(e) {
+      var cellBtn = e.target.closest('[data-mx-report]');
+      if (cellBtn) {
+        var rid = cellBtn.getAttribute('data-mx-report');
+        if (rid) openReportDetail(rid);
+      }
+    };
 
     initDashboardCharts(data.charts);
   }
@@ -980,15 +1347,6 @@
       options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
     });
 
-    var c3 = new Chart(document.getElementById('chart-gl-comp'), {
-      type: 'bar',
-      data: {
-        labels: charts.glComparison.map(function(x) { return x.glName; }),
-        datasets: [{ label: 'Compliance (%)', data: charts.glComparison.map(function(x) { return x.compliancePct; }), backgroundColor: '#3b82f6', borderRadius: 5 }]
-      },
-      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, scales: { x: { min: 0, max: 100 } } }
-    });
-
     var c4 = new Chart(document.getElementById('chart-daily-trend'), {
       type: 'line',
       data: {
@@ -1010,7 +1368,7 @@
       options: { responsive: true, maintainAspectRatio: false, cutout: '62%' }
     });
 
-    STATE.charts.push(c1, c2, c3, c4, c5);
+    STATE.charts.push(c1, c2, c4, c5);
   }
 
   // ============================================================================
@@ -1047,7 +1405,16 @@
     }
     var glOpts = glOptsParts.join('');
 
+    var isInAppWebview = /WhatsApp|FBAN|FBAV|Instagram|Line\/|Telegram/i.test(navigator.userAgent || '');
+    var webviewWarnHtml = isInAppWebview
+      ? '<div class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">' +
+        '<strong class="text-amber-300">Terdeteksi Browser Bawaan Aplikasi (WhatsApp/MedSos):</strong> ' +
+        'Jika kamera HP tidak terbuka, ketuk menu titik tiga di pojok kanan atas lalu pilih <strong>Buka di Chrome / Safari</strong>.' +
+        '</div>'
+      : '';
+
     var html = '<div class="mx-auto max-w-4xl space-y-5">' +
+      webviewWarnHtml +
       '<div id="dup-banner" class="hidden-view rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200"></div>' +
       '<form id="upload-form" class="mes-card space-y-5 p-5 sm:p-7">' +
       '<div class="border-b border-[#1e2d4a] pb-4"><h2 class="font-display text-lg font-semibold text-white">Formulir Upload Foto Aktivitas Produksi</h2>' +
@@ -1056,13 +1423,28 @@
       '<div><label class="mb-1 block text-xs uppercase text-slate-300">Tanggal Laporan *</label><input id="up-date" type="date" value="' + esc(STATE.master.today) + '" class="mes-input" required /></div>' +
       '<div><label class="mb-1 block text-xs uppercase text-slate-300">Nama Group Leader *</label><select id="up-gl" class="mes-input" required' + (isGLRole ? ' disabled' : '') + '>' + glOpts + '</select></div>' +
       '</div>' +
-      '<div><label class="mb-1.5 block text-xs uppercase text-slate-300">Upload Foto / Gambar (JPG, JPEG, PNG, WEBP, Maks 1 MB/Foto) *</label>' +
-      '<div id="up-dropzone" class="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1e2d4a] bg-[#0d1322] p-8 text-center transition hover:border-blue-500">' +
-      svgIcon('M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z', 'h-8 w-8 text-blue-400') +
-      '<p class="mt-2 text-sm font-semibold text-white">Klik pilih foto atau drag &amp; drop di sini</p>' +
-      '<p class="mt-1 text-xs text-slate-400">Mendukung banyak foto sekaligus (otomatis dikompresi maksimal 1 MB/foto)</p>' +
-      '<input id="up-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="hidden" />' +
-      '<input id="up-replace-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden" />' +
+      '<div><label class="mb-1.5 block text-xs uppercase text-slate-300">Upload Foto / Gambar (Kamera HP, Kamera Live, atau Galeri, Maks 1 MB/Foto) *</label>' +
+      '<div id="up-dropzone" class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1e2d4a] bg-[#0d1322] px-5 py-7 text-center transition hover:border-blue-500">' +
+      svgIcon('M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z M15 13a3 3 0 11-6 0 3 3 0 016 0z', 'h-8 w-8 text-blue-400') +
+      '<p class="mt-2.5 text-sm font-semibold text-white">Ambil foto langsung dengan HP atau pilih dari galeri</p>' +
+      '<p class="mt-1 text-xs text-slate-400">Bisa jepret kamera berkali-kali atau pilih banyak foto sekaligus (otomatis dikompresi maks 1 MB/foto)</p>' +
+      '<div id="up-action-row" class="mt-4 flex w-full max-w-xl flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-center">' +
+      '<label id="up-camera-label" class="mes-btn mes-btn-primary relative w-full cursor-pointer overflow-hidden px-4 py-2.5 sm:w-auto">' +
+      svgIcon('M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z M15 13a3 3 0 11-6 0 3 3 0 016 0z', 'h-4 w-4 shrink-0') +
+      '<span>Ambil Foto (Kamera HP)</span>' +
+      '<input id="up-camera-input" type="file" accept="image/*" capture="environment" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />' +
+      '</label>' +
+      '<button id="up-live-cam-btn" type="button" class="mes-btn mes-btn-secondary w-full border-blue-500/40 px-4 py-2.5 text-blue-200 hover:border-blue-400 sm:w-auto">' +
+      svgIcon('M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z', 'h-4 w-4 shrink-0 text-blue-400') +
+      '<span>Kamera Live (Web)</span></button>' +
+      '<label id="up-gallery-label" class="mes-btn mes-btn-secondary relative w-full cursor-pointer overflow-hidden px-4 py-2.5 sm:w-auto">' +
+      svgIcon('M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z', 'h-4 w-4 shrink-0 text-blue-400') +
+      '<span>Pilih dari Galeri / File</span>' +
+      '<input id="up-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />' +
+      '</label>' +
+      '</div>' +
+      '<p class="mt-3 text-[11px] text-slate-500">PC/Laptop mendukung drag &amp; drop ke kotak ini. Di HP, gunakan Google Chrome / Safari (hindari browser bawaan WhatsApp).</p>' +
+      '<input id="up-replace-input" type="file" accept="image/*,.jpg,.jpeg,.png,.webp" class="hidden" />' +
       '</div>' +
       '<div id="up-preview-grid" class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4"></div>' +
       '</div>' +
@@ -1079,6 +1461,8 @@
     var upGl = document.getElementById('up-gl');
     var upDate = document.getElementById('up-date');
     var dropzone = document.getElementById('up-dropzone');
+    var liveCamBtn = document.getElementById('up-live-cam-btn');
+    var cameraInput = document.getElementById('up-camera-input');
     var fileInput = document.getElementById('up-file-input');
     var replaceInput = document.getElementById('up-replace-input');
     var replacingIdx = -1;
@@ -1140,23 +1524,30 @@
     upDate.onchange = checkDup;
     checkDup();
 
-    function addFiles(files) {
-      var allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    function prepareUploadImage(file, fromCamera) {
+      if (!isSupportedImageFile(file, fromCamera)) {
+        showToast('warning', 'Format Ditolak', (file ? file.name : 'File') + ' harus JPG/PNG/WEBP.');
+        return Promise.resolve(null);
+      }
+      return compressImageToMaxBytes(file, MAX_IMAGE_BYTES, { fromCamera: !!fromCamera }).then(function(res) {
+        if (res.compressed) {
+          showToast('info', 'Foto Dikompresi <= 1 MB', res.file.name + ' (' + (res.originalSize / (1024 * 1024)).toFixed(2) + ' MB -> ' + Math.round(res.file.size / 1024) + ' KB)');
+        }
+        return res;
+      }).catch(function(err) {
+        showToast('warning', 'Gagal Memproses Foto', err && err.message ? err.message : 'Gagal memproses foto.');
+        return null;
+      });
+    }
+
+    function addFiles(files, fromCamera) {
+      if (!files || !files.length) return;
       var tasks = [];
       for (var i = 0; i < files.length; i++) {
-        var f = files[i];
-        if (allowed.indexOf(f.type.toLowerCase()) === -1) {
-          showToast('warning', 'Format Ditolak', f.name + ' harus JPG/PNG/WEBP.');
-          continue;
-        }
         tasks.push(
-          compressImageToMaxBytes(f, MAX_IMAGE_BYTES).then(function(res) {
+          prepareUploadImage(files[i], fromCamera).then(function(res) {
+            if (!res || !res.file) return;
             STATE.uploadQueue.push({ file: res.file, url: URL.createObjectURL(res.file), status: 'queued' });
-            if (res.compressed) {
-              showToast('info', 'Foto Dikompresi <= 1 MB', res.file.name + ' (' + (res.originalSize / (1024 * 1024)).toFixed(2) + ' MB -> ' + Math.round(res.file.size / 1024) + ' KB)');
-            }
-          }).catch(function(err) {
-            showToast('warning', 'Ukuran Terlalu Besar', err && err.message ? err.message : 'Gagal memproses foto.');
           })
         );
       }
@@ -1180,6 +1571,7 @@
           '</div></div></div>';
       }).join('');
     }
+    renderPreviewGrid();
 
     document.getElementById('up-preview-grid').onclick = function(e) {
       var rem = e.target.getAttribute('data-remove');
@@ -1201,33 +1593,141 @@
       if (!f || replacingIdx < 0) return;
       var targetIdx = replacingIdx;
       replacingIdx = -1;
-      var allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-      if (allowed.indexOf(f.type.toLowerCase()) === -1) {
-        showToast('warning', 'Format Ditolak', f.name + ' harus JPG/PNG/WEBP.');
-        return;
-      }
-      compressImageToMaxBytes(f, MAX_IMAGE_BYTES).then(function(res) {
-        if (!STATE.uploadQueue[targetIdx]) return;
+      prepareUploadImage(f, false).then(function(res) {
+        if (!res || !res.file || !STATE.uploadQueue[targetIdx]) return;
         URL.revokeObjectURL(STATE.uploadQueue[targetIdx].url);
         STATE.uploadQueue[targetIdx] = { file: res.file, url: URL.createObjectURL(res.file), status: 'queued' };
-        if (res.compressed) {
-          showToast('info', 'Foto Dikompresi <= 1 MB', res.file.name + ' (' + (res.originalSize / (1024 * 1024)).toFixed(2) + ' MB -> ' + Math.round(res.file.size / 1024) + ' KB)');
-        }
         renderPreviewGrid();
-      }).catch(function(err) {
-        showToast('warning', 'Melebihi 1 MB', err && err.message ? err.message : 'Pilih foto maksimal 1 MB.');
       });
     };
 
-    dropzone.onclick = function() { fileInput.click(); };
+    function openLiveCameraModal() {
+      var activeStream = null;
+      var facing = 'environment';
+      var sessionCount = 0;
+
+      function stopStream() {
+        if (activeStream) {
+          try {
+            activeStream.getTracks().forEach(function(t) { t.stop(); });
+          } catch (ex) {}
+          activeStream = null;
+        }
+        var vEl = document.getElementById('live-cam-video');
+        if (vEl) vEl.srcObject = null;
+      }
+
+      var modalHtml = '<div class="space-y-4">' +
+        '<div id="live-cam-err" class="hidden-view rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-200"></div>' +
+        '<div id="live-cam-box" class="relative overflow-hidden rounded-xl border border-[#1e2d4a] bg-black">' +
+        '<video id="live-cam-video" autoplay playsinline muted class="max-h-[58vh] w-full object-contain"></video>' +
+        '<div id="live-cam-loading" class="absolute inset-0 flex flex-col items-center justify-center bg-black/75 text-xs text-slate-300">' +
+        '<span>Menghubungkan ke kamera...</span></div></div>' +
+        '<div class="flex flex-wrap items-center justify-between gap-2.5">' +
+        '<button id="live-cam-switch" type="button" class="mes-btn mes-btn-secondary py-2 px-3.5 text-xs">Ganti Kamera (Belakang)</button>' +
+        '<div class="flex items-center gap-2">' +
+        '<button id="live-cam-done" type="button" class="mes-btn mes-btn-secondary py-2 px-4 text-xs">Selesai (<span id="live-cam-total">' + STATE.uploadQueue.length + '</span>)</button>' +
+        '<button id="live-cam-snap" type="button" class="mes-btn mes-btn-emerald py-2 px-5 text-xs" disabled>Jepret Foto</button>' +
+        '</div></div></div>';
+
+      openModal('Kamera Langsung (Live Capture)', 'Foto terjepret di sesi ini: 0 foto', modalHtml, stopStream);
+
+      function startStream(mode) {
+        stopStream();
+        var errEl = document.getElementById('live-cam-err');
+        var boxEl = document.getElementById('live-cam-box');
+        var loadEl = document.getElementById('live-cam-loading');
+        var snapBtn = document.getElementById('live-cam-snap');
+        if (errEl) errEl.classList.add('hidden-view');
+        if (boxEl) boxEl.classList.remove('hidden-view');
+        if (loadEl) loadEl.classList.remove('hidden-view');
+        if (snapBtn) snapBtn.disabled = true;
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          if (boxEl) boxEl.classList.add('hidden-view');
+          if (errEl) {
+            errEl.innerHTML = '<strong>Kamera Live tidak tersedia di browser/iframe ini.</strong><br/>Gunakan tombol biru <strong>Ambil Foto (Kamera HP)</strong> atau buka link melalui Chrome/Safari.';
+            errEl.classList.remove('hidden-view');
+          }
+          return;
+        }
+
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false
+        }).then(function(stream) {
+          activeStream = stream;
+          var vEl = document.getElementById('live-cam-video');
+          if (!vEl) { stopStream(); return; }
+          vEl.srcObject = stream;
+          var p = vEl.play ? vEl.play() : null;
+          if (p && p.catch) p.catch(function() {});
+          if (loadEl) loadEl.classList.add('hidden-view');
+          if (snapBtn) snapBtn.disabled = false;
+        }).catch(function(err) {
+          if (boxEl) boxEl.classList.add('hidden-view');
+          if (errEl) {
+            var reason = (err && err.message) ? esc(err.message) : 'Izin kamera ditolak oleh browser / iframe.';
+            errEl.innerHTML = '<strong>Kamera Live diblokir atau tidak dapat diakses (' + reason + ').</strong><br/>Silakan gunakan tombol <strong>Ambil Foto (Kamera HP)</strong> atau pastikan izin kamera Chrome/Safari aktif.';
+            errEl.classList.remove('hidden-view');
+          }
+        });
+      }
+
+      document.getElementById('live-cam-switch').onclick = function() {
+        facing = facing === 'environment' ? 'user' : 'environment';
+        this.textContent = 'Ganti Kamera (' + (facing === 'environment' ? 'Belakang' : 'Depan') + ')';
+        startStream(facing);
+      };
+      document.getElementById('live-cam-done').onclick = function() { closeModal(); };
+      document.getElementById('live-cam-snap').onclick = function() {
+        var vEl = document.getElementById('live-cam-video');
+        if (!vEl || !vEl.videoWidth || !vEl.videoHeight) {
+          showToast('warning', 'Kamera Belum Siap', 'Tunggu tampilan kamera muncul.');
+          return;
+        }
+        var cnv = document.createElement('canvas');
+        cnv.width = vEl.videoWidth;
+        cnv.height = vEl.videoHeight;
+        var ctx = cnv.getContext('2d');
+        ctx.drawImage(vEl, 0, 0, cnv.width, cnv.height);
+        cnv.toBlob(function(blob) {
+          if (!blob) {
+            showToast('error', 'Gagal Mengambil Gambar', 'Silakan coba jepret ulang.');
+            return;
+          }
+          var rawFile = new File([blob], buildCameraFileName('.jpg'), { type: 'image/jpeg', lastModified: Date.now() });
+          prepareUploadImage(rawFile, true).then(function(res) {
+            if (!res || !res.file) return;
+            STATE.uploadQueue.push({ file: res.file, url: URL.createObjectURL(res.file), status: 'queued' });
+            renderPreviewGrid();
+            sessionCount++;
+            var subEl = document.getElementById('app-modal-subtitle');
+            if (subEl) subEl.textContent = 'Foto terjepret di sesi ini: ' + sessionCount + ' foto';
+            var totEl = document.getElementById('live-cam-total');
+            if (totEl) totEl.textContent = String(STATE.uploadQueue.length);
+            showToast('success', 'Foto Ditambahkan', res.file.name + ' (' + Math.round(res.file.size / 1024) + ' KB) masuk ke antrean.');
+          });
+        }, 'image/jpeg', 0.9);
+      };
+
+      startStream(facing);
+    }
+
+    liveCamBtn.onclick = function(e) { e.stopPropagation(); openLiveCameraModal(); };
+    dropzone.onclick = function(e) {
+      if (e.target && e.target.closest && e.target.closest('#up-action-row')) return;
+      fileInput.click();
+    };
     dropzone.ondragover = function(e) { e.preventDefault(); dropzone.classList.add('border-blue-400'); };
     dropzone.ondragleave = function() { dropzone.classList.remove('border-blue-400'); };
     dropzone.ondrop = function(e) {
       e.preventDefault();
       dropzone.classList.remove('border-blue-400');
-      addFiles(e.dataTransfer.files);
+      addFiles(e.dataTransfer.files, false);
     };
-    fileInput.onchange = function(e) { addFiles(e.target.files); e.target.value = ''; };
+    cameraInput.onchange = function(e) { addFiles(e.target.files, true); e.target.value = ''; };
+    fileInput.onchange = function(e) { addFiles(e.target.files, false); e.target.value = ''; };
 
     function readBase64(file) {
       return new Promise(function(resolve, reject) {
@@ -2897,10 +3397,26 @@
         runSyncDeletedDriveImages();
         return;
       }
+      if (e.target.id === 'mobile-sidebar-toggle' || e.target.closest('#mobile-sidebar-toggle')) {
+        document.getElementById('mobile-more-backdrop').classList.add('hidden-view');
+        toggleMobileSidebar();
+        return;
+      }
+      if (e.target.id === 'sidebar-close-btn' || e.target.closest('#sidebar-close-btn') || e.target.id === 'sidebar-backdrop') {
+        closeMobileSidebar();
+        return;
+      }
       if (e.target.id === 'mobile-more-btn' || e.target.closest('#mobile-more-btn')) {
+        closeMobileSidebar();
         document.getElementById('mobile-more-backdrop').classList.toggle('hidden-view');
       } else if (e.target.id === 'mobile-more-backdrop') {
         document.getElementById('mobile-more-backdrop').classList.add('hidden-view');
+      }
+    });
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        closeMobileSidebar();
       }
     });
 
@@ -2929,6 +3445,7 @@
     }
     function handleAuthBtnClick() {
       document.getElementById('mobile-more-backdrop').classList.add('hidden-view');
+      closeMobileSidebar();
       if (STATE.user && STATE.user.role === 'ADMIN') {
         doLogout();
       } else {

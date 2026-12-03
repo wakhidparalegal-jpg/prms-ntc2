@@ -263,12 +263,12 @@ export function ComplianceAnalyticsModule({
 
           {/* Charts */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <div className="mes-card p-5">
+            <div className="mes-card min-w-0 p-5">
               <h3 className="font-display text-sm font-semibold text-white">
                 Grafik Batang Compliance per Group Leader
               </h3>
-              <div className="mt-4 h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="mt-4 w-full" style={{ height: 250 }}>
+                <ResponsiveContainer width="100%" height={250}>
                   <BarChart data={data.rankings}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1E2D4A" />
                     <XAxis dataKey="glName" stroke="#94A3B8" fontSize={11} />
@@ -292,12 +292,12 @@ export function ComplianceAnalyticsModule({
               </div>
             </div>
 
-            <div className="mes-card p-5">
+            <div className="mes-card min-w-0 p-5">
               <h3 className="font-display text-sm font-semibold text-white">
                 Monthly & Daily Compliance Trend
               </h3>
-              <div className="mt-4 h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="mt-4 w-full" style={{ height: 250 }}>
+                <ResponsiveContainer width="100%" height={250}>
                   <LineChart data={data.dailyTrend}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1E2D4A" />
                     <XAxis dataKey="label" stroke="#94A3B8" fontSize={11} />

@@ -1,4 +1,4 @@
-export type UserRole = "ADMIN" | "MANAGEMENT" | "GROUP LEADER";
+export type UserRole = "ADMIN" | "MANAGEMENT" | "GROUP LEADER" | "PUBLIC_GL";
 
 export type ReportCategory =
   | "Progress Produksi"
@@ -165,6 +165,45 @@ export interface DashboardStatusRow {
   reportIds: string[];
 }
 
+export interface MonthlyMatrixDay {
+  d: string;
+  num: number;
+  day: string;
+  hol: boolean;
+  fut: boolean;
+}
+
+export interface MonthlyMatrixCell {
+  s: "D" | "L" | "P" | "X" | "O" | "F";
+  p?: number;
+  t?: string;
+  r?: string;
+}
+
+export interface MonthlyMatrixRow {
+  glId: string;
+  employeeId: string;
+  glName: string;
+  shiftId: string;
+  shiftCode: string;
+  shiftName: string;
+  areaName: string;
+  uploadedDays: number;
+  requiredDays: number;
+  missedDays: number;
+  lateDays: number;
+  compliancePct: number;
+  cells: MonthlyMatrixCell[];
+}
+
+export interface MonthlyUploadMatrix {
+  month: string;
+  today: string;
+  days: MonthlyMatrixDay[];
+  dailyTotals: Array<{ u: number; q: number; m: number; l: number }>;
+  rows: MonthlyMatrixRow[];
+}
+
 export interface DashboardData {
   ok: boolean;
   targetDate: string;
@@ -206,6 +245,7 @@ export interface DashboardData {
       color: string;
     }>;
   };
+  monthlyUploadMatrix?: MonthlyUploadMatrix;
   statusRows: DashboardStatusRow[];
   notifications: NotificationItem[];
 }
