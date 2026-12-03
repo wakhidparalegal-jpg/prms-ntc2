@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Archive,
   Calendar as CalendarIcon,
   Download,
   Eye,
@@ -11,7 +12,9 @@ import {
 } from "lucide-react";
 import { gasFetch } from "@/lib/client-cache";
 import { exportToExcel, exportToPdf } from "@/lib/export-utils";
-import { StatusBadge } from "@/components/ui/Badge";
+import { ShiftBadge, StatusBadge, normalizeNikClient } from "@/components/ui/Badge";
+import { DownloadZipModal } from "@/components/DownloadZipModal";
+import { SyncDriveButton } from "@/components/SyncDriveButton";
 import { useToast } from "@/components/ui/ToastProvider";
 import type {
   MasterDataResponse,
@@ -24,11 +27,13 @@ export function ReportMonitoringModule({
   masterData,
   refreshToken,
   onOpenReportDetail,
+  onDataChanged,
 }: {
   user: SessionUser;
   masterData: MasterDataResponse;
   refreshToken: number;
   onOpenReportDetail: (reportId: string) => void;
+  onDataChanged?: () => void;
 }) {
   const { showToast } = useToast();
   const [selectedDate, setSelectedDate] = useState(masterData.today);
@@ -41,6 +46,7 @@ export function ReportMonitoringModule({
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<MonitoringData | null>(null);
+  const [zipOpen, setZipOpen] = useState(false);
 
   const fetchMonitoring = useCallback(
     async (force = false) => {
@@ -166,6 +172,24 @@ export function ReportMonitoringModule({
             Filter Monitoring & Kalender
           </h2>
           <div className="flex flex-wrap gap-2">
+            {(user.role === "ADMIN" || user.role === "MANAGEMENT") && (
+              <button
+                type="button"
+                onClick={() => setZipOpen(true)}
+                className="mes-btn-secondary py-2 text-xs"
+              >
+                <Archive className="h-3.5 w-3.5 text-blue-400" />
+                Unduh ZIP
+              </button>
+            )}
+            {user.role === "ADMIN" && (
+              <SyncDriveButton
+                onSynced={() => {
+                  fetchMonitoring(true);
+                  onDataChanged?.();
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={handleExportExcel}
@@ -390,11 +414,16 @@ export function ReportMonitoringModule({
                       <td>
                         <div className="font-semibold text-white">{row.glName}</div>
                         <div className="text-[11px] text-slate-400">
-                          {row.employeeId}
+                          {normalizeNikClient(row.employeeId)}
                         </div>
                       </td>
                       <td>{row.areaName}</td>
-                      <td>{row.shiftCode}</td>
+                      <td>
+                        <ShiftBadge
+                          shiftCode={row.shiftCode}
+                          shiftName={row.shiftName}
+                        />
+                      </td>
                       <td>
                         <StatusBadge status={row.status} />
                       </td>
@@ -431,6 +460,14 @@ export function ReportMonitoringModule({
           </div>
         </div>
       </div>
+
+      <DownloadZipModal
+        open={zipOpen}
+        onClose={() => setZipOpen(false)}
+        groupLeaders={masterData.groupLeaders}
+        defaultDate={selectedDate}
+        defaultGlId={glId}
+      />
     </div>
   );
 }

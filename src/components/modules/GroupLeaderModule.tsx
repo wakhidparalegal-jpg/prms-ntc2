@@ -8,11 +8,13 @@ import {
   Plus,
   Power,
   Search,
+  Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
+import { ShiftBadge, normalizeNikClient } from "@/components/ui/Badge";
 import { gasFetch, invalidateCache } from "@/lib/client-cache";
 import { useToast } from "@/components/ui/ToastProvider";
-import type { GroupLeader, MasterDataResponse } from "@/types/prms";
+import type { GroupLeader, MasterDataResponse, Shift } from "@/types/prms";
 
 const DAYS = [
   { key: "MON", label: "Sen" },
@@ -69,8 +71,8 @@ export function GroupLeaderModule({
   }, [masterData.areas]);
 
   const shiftMap = useMemo(() => {
-    const m: Record<string, string> = {};
-    masterData.shifts.forEach((s) => (m[s.shiftId] = s.shiftName));
+    const m: Record<string, Shift> = {};
+    masterData.shifts.forEach((s) => (m[s.shiftId] = s));
     return m;
   }, [masterData.shifts]);
 
@@ -124,8 +126,9 @@ export function GroupLeaderModule({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!employeeId.trim() || !fullName.trim() || !email.trim()) {
-      showToast("error", "Data Belum Lengkap", "Employee ID, Nama, dan Email wajib diisi.");
+    const cleanNik = normalizeNikClient(employeeId);
+    if (!cleanNik || cleanNik === "-" || !fullName.trim()) {
+      showToast("error", "Data Belum Lengkap", "NIK / Employee ID dan Nama wajib diisi.");
       return;
     }
 
@@ -135,7 +138,7 @@ export function GroupLeaderModule({
         op: editing ? "update" : "create",
         data: {
           glId: editing?.glId,
-          employeeId: employeeId.trim(),
+          employeeId: cleanNik,
           fullName: fullName.trim(),
           departmentId,
           areaId,
@@ -161,6 +164,33 @@ export function GroupLeaderModule({
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteGL = async (gl: GroupLeader) => {
+    const nikText = normalizeNikClient(gl.employeeId);
+    const ok = await confirmAction({
+      title: "Hapus Permanen Group Leader?",
+      message: `Data "${gl.fullName} (${nikText})" akan dihapus permanen jika belum memiliki riwayat laporan produksi atau akun user terkait.`,
+      confirmText: "Ya, Hapus Permanen",
+      danger: true,
+    });
+    if (!ok) return;
+
+    try {
+      await gasFetch("crudGroupLeader", {
+        op: "delete",
+        data: { glId: gl.glId },
+      });
+      invalidateCache(["master", "dashboard", "monitoring", "analytics"]);
+      showToast("success", "GL Dihapus", `Group Leader ${gl.fullName} dihapus permanen.`);
+      onDataChanged();
+    } catch (err) {
+      showToast(
+        "error",
+        "Tidak Dapat Menghapus GL",
+        err instanceof Error ? err.message : "Error"
+      );
     }
   };
 
@@ -254,7 +284,7 @@ export function GroupLeaderModule({
                   <tr key={gl.glId}>
                     <td>
                       <div className="font-semibold text-blue-400">
-                        {gl.employeeId}
+                        {normalizeNikClient(gl.employeeId)}
                       </div>
                       <div className="text-[11px] text-slate-400">
                         {gl.glCode}
@@ -262,7 +292,7 @@ export function GroupLeaderModule({
                     </td>
                     <td>
                       <div className="font-semibold text-white">{gl.fullName}</div>
-                      <div className="text-[11px] text-slate-400">{gl.email}</div>
+                      <div className="text-[11px] text-slate-400">{gl.email || "-"}</div>
                     </td>
                     <td>
                       <div>{deptMap[gl.departmentId] || "-"}</div>
@@ -270,7 +300,12 @@ export function GroupLeaderModule({
                         {areaMap[gl.areaId] || "-"}
                       </div>
                     </td>
-                    <td>{shiftMap[gl.shiftId] || "-"}</td>
+                    <td>
+                      <ShiftBadge
+                        shiftCode={shiftMap[gl.shiftId]?.shiftCode}
+                        shiftName={shiftMap[gl.shiftId]?.shiftName}
+                      />
+                    </td>
                     <td className="max-w-[160px] text-[11px] text-slate-300">
                       {gl.requiredDays}
                     </td>
@@ -301,12 +336,20 @@ export function GroupLeaderModule({
                           onClick={() => handleToggleStatus(gl)}
                           className={`rounded-lg border p-2 ${
                             gl.isActive
-                              ? "border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-600 hover:text-white"
+                              ? "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-600 hover:text-white"
                               : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-600 hover:text-white"
                           }`}
                           title={gl.isActive ? "Nonaktifkan" : "Aktifkan"}
                         >
                           <Power className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGL(gl)}
+                          className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-red-300 hover:bg-red-600 hover:text-white"
+                          title="Hapus Permanen GL"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </td>
@@ -402,14 +445,15 @@ export function GroupLeaderModule({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Email *</label>
+              <label className="mb-1 block text-xs text-slate-300">
+                Email / Catatan (Opsional)
+              </label>
               <input
-                type="email"
+                type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="gl@prms.id"
+                placeholder="gl@prms.id (opsional)"
                 className="mes-input"
-                required
               />
             </div>
           </div>

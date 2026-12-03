@@ -361,3 +361,22 @@ export interface ComplianceAnalyticsData {
     compliancePct: number;
   }>;
 }
+
+export type SettingsTab = "gl" | "shifts" | "holidays" | "org" | "audit";
+
+export interface DownloadZipResponse {
+  ok: boolean;
+  delivery: "base64" | "drive_url";
+  fileName: string;
+  totalFiles: number;
+  totalBytes: number;
+  base64?: string;
+  downloadUrl?: string;
+}
+
+export interface SyncDriveResponse {
+  ok: boolean;
+  removedImages: number;
+  removedReports: number;
+  updatedReports: number;
+}

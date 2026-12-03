@@ -10,22 +10,36 @@ import {
   Save,
   ShieldAlert,
   Trash2,
+  Users,
 } from "lucide-react";
 import { gasFetch, invalidateCache } from "@/lib/client-cache";
 import { useToast } from "@/components/ui/ToastProvider";
-import type { AuditLogItem, MasterDataResponse, Shift } from "@/types/prms";
-
-type SettingsTab = "shifts" | "holidays" | "org" | "audit";
+import { SettingsGroupLeaderPanel } from "@/components/modules/SettingsGroupLeaderPanel";
+import type {
+  AuditLogItem,
+  MasterDataResponse,
+  SettingsTab,
+  Shift,
+} from "@/types/prms";
 
 export function SettingsModule({
   masterData,
   onDataChanged,
+  activeTab,
+  onTabChange,
 }: {
   masterData: MasterDataResponse;
   onDataChanged: () => void;
+  activeTab?: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
 }) {
   const { showToast, confirmAction } = useToast();
-  const [tab, setTab] = useState<SettingsTab>("shifts");
+  const [internalTab, setInternalTab] = useState<SettingsTab>("gl");
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: SettingsTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
 
   // Shift editing state
   const [shiftsDraft, setShiftsDraft] = useState<Shift[]>(masterData.shifts);
@@ -199,6 +213,7 @@ export function SettingsModule({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    { id: "gl", label: "Group Leader", icon: Users },
     { id: "shifts", label: "Deadline & Shift", icon: Clock },
     { id: "holidays", label: "Kalender Libur & Jadwal", icon: CalendarOff },
     { id: "org", label: "Department & Area", icon: Building2 },
@@ -229,6 +244,14 @@ export function SettingsModule({
           );
         })}
       </div>
+
+      {/* Tab 0: Group Leader & Excel Import */}
+      {tab === "gl" && (
+        <SettingsGroupLeaderPanel
+          masterData={masterData}
+          onDataChanged={onDataChanged}
+        />
+      )}
 
       {/* Tab 1: Shifts & Deadlines */}
       {tab === "shifts" && (

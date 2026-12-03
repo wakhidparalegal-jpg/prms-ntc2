@@ -230,4 +230,20 @@
       font-size: 10px;
     }
   }
+
+  .prms-logo-blend {
+    mix-blend-mode: screen;
+  }
+
+  .prms-logo-glow {
+    filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.78))
+      drop-shadow(0 0 20px rgba(255, 255, 255, 0.32));
+    transition: filter 0.25s ease, transform 0.25s ease;
+  }
+
+  .prms-logo-glow:hover {
+    filter: drop-shadow(0 0 12px rgba(96, 165, 250, 0.95))
+      drop-shadow(0 0 26px rgba(255, 255, 255, 0.45));
+    transform: translateY(-1px);
+  }
 }

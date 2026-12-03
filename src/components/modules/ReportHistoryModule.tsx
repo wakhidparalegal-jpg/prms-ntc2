@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Archive,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -12,7 +13,9 @@ import {
 } from "lucide-react";
 import { gasFetch } from "@/lib/client-cache";
 import { exportToExcel, exportToPdf } from "@/lib/export-utils";
-import { StatusBadge } from "@/components/ui/Badge";
+import { StatusBadge, normalizeNikClient } from "@/components/ui/Badge";
+import { DownloadZipModal } from "@/components/DownloadZipModal";
+import { SyncDriveButton } from "@/components/SyncDriveButton";
 import { useToast } from "@/components/ui/ToastProvider";
 import type {
   MasterDataResponse,
@@ -25,11 +28,13 @@ export function ReportHistoryModule({
   masterData,
   refreshToken,
   onOpenReportDetail,
+  onDataChanged,
 }: {
   user: SessionUser;
   masterData: MasterDataResponse;
   refreshToken: number;
   onOpenReportDetail: (reportId: string) => void;
+  onDataChanged?: () => void;
 }) {
   const { showToast } = useToast();
   const [search, setSearch] = useState("");
@@ -39,6 +44,7 @@ export function ReportHistoryModule({
   const [shiftId, setShiftId] = useState("");
   const [areaId, setAreaId] = useState("");
   const [page, setPage] = useState(1);
+  const [zipOpen, setZipOpen] = useState(false);
 
   const [data, setData] = useState<ReportHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -154,7 +160,25 @@ export function ReportHistoryModule({
             />
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {(user.role === "ADMIN" || user.role === "MANAGEMENT") && (
+              <button
+                type="button"
+                onClick={() => setZipOpen(true)}
+                className="mes-btn-secondary py-2 text-xs"
+              >
+                <Archive className="h-3.5 w-3.5 text-blue-400" />
+                Unduh ZIP
+              </button>
+            )}
+            {user.role === "ADMIN" && (
+              <SyncDriveButton
+                onSynced={() => {
+                  loadHistory(true);
+                  onDataChanged?.();
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={handleExportExcel}
@@ -317,7 +341,7 @@ export function ReportHistoryModule({
                           {item.glName}
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          {item.employeeId}
+                          {normalizeNikClient(item.employeeId)}
                         </div>
                       </td>
                       <td>
@@ -407,6 +431,13 @@ export function ReportHistoryModule({
           </>
         )}
       </div>
+
+      <DownloadZipModal
+        open={zipOpen}
+        onClose={() => setZipOpen(false)}
+        groupLeaders={masterData.groupLeaders}
+        defaultDate={dateFilter || masterData.today}
+      />
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useToast } from "@/components/ui/ToastProvider";
+import { BrandLogo } from "@/components/BrandLogo";
 import type { SessionUser } from "@/types/prms";
 
 export function LoginView({
@@ -184,14 +185,15 @@ export function LoginView({
         {/* Left Brand Panel */}
         <div className="flex flex-col justify-between bg-gradient-to-br from-slate-950 via-[#0d172e] to-blue-950/70 p-7 lg:col-span-2">
           <div>
-            <div className="inline-flex items-center gap-2.5 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-blue-400">
-              <Factory className="h-5 w-5" />
+            <BrandLogo size="md" />
+            <div className="mt-4 inline-flex items-center gap-2 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-blue-400">
+              <Factory className="h-4 w-4" />
               <span className="font-display text-xs font-bold tracking-widest">
-                MES ENTERPRISE
+                PRMS WELDING PLANT 2
               </span>
             </div>
 
-            <h1 className="mt-6 font-display text-2xl font-bold leading-tight text-white">
+            <h1 className="mt-5 font-display text-2xl font-bold leading-tight text-white">
               PRODUCTION REPORT MONITORING SYSTEM
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-300">

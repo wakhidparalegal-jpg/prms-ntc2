@@ -5,9 +5,12 @@ import {
   Archive,
   BarChart3,
   Bell,
+  Building2,
   CalendarCheck,
+  CalendarOff,
   CheckCheck,
-  Factory,
+  ChevronDown,
+  Clock,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -15,12 +18,14 @@ import {
   RefreshCw,
   Settings,
   Shield,
+  ShieldAlert,
   UploadCloud,
   UserCog,
   Users,
   X,
 } from "lucide-react";
-import type { NotificationItem, SessionUser } from "@/types/prms";
+import { BrandLogo } from "@/components/BrandLogo";
+import type { NotificationItem, SessionUser, SettingsTab } from "@/types/prms";
 
 export type MenuKey =
   | "dashboard"
@@ -90,10 +95,24 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+export const SETTINGS_SUB_ITEMS: Array<{
+  id: SettingsTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "gl", label: "Group Leader", icon: Users },
+  { id: "shifts", label: "Deadline & Shift", icon: Clock },
+  { id: "holidays", label: "Kalender Libur & Jadwal", icon: CalendarOff },
+  { id: "org", label: "Department & Area", icon: Building2 },
+  { id: "audit", label: "Audit Logs", icon: ShieldAlert },
+];
+
 export function AppShell({
   user,
   activeMenu,
+  activeSettingsTab,
   onSelectMenu,
+  onSelectSettingsTab,
   onRefresh,
   refreshing,
   notifications,
@@ -104,7 +123,9 @@ export function AppShell({
 }: {
   user: SessionUser;
   activeMenu: MenuKey;
+  activeSettingsTab?: SettingsTab;
   onSelectMenu: (key: MenuKey) => void;
+  onSelectSettingsTab?: (tab: SettingsTab) => void;
   onRefresh: () => void;
   refreshing: boolean;
   notifications: NotificationItem[];
@@ -114,6 +135,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [settingsSubOpen, setSettingsSubOpen] = useState(true);
   const [notifOpen, setNotifOpen] = useState(false);
   const [clockStr, setClockStr] = useState("");
 
@@ -175,23 +197,19 @@ export function AppShell({
 
       {/* Sidebar (Slide-Over di HP/Tablet, Statis di Desktop) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-industrial-border bg-industrial-surface transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-[#1e2d4a] bg-[#0d1322] transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-industrial-border px-5 py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600/20 text-blue-400 ring-1 ring-blue-500/40">
-              <Factory className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="font-display text-sm font-bold tracking-wider text-white">
-                PRMS ENTERPRISE
-              </p>
-              <p className="truncate text-[11px] text-slate-400">
-                Production Monitoring
-              </p>
-            </div>
+        <div className="flex items-start justify-between gap-2 border-b border-[#1e2d4a] px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <BrandLogo size="md" />
+            <p className="mt-2 truncate font-display text-xs font-bold tracking-wider text-white">
+              PRMS WELDING PLANT 2
+            </p>
+            <p className="truncate text-[10px] text-slate-400">
+              Dept. Welding Plant 2
+            </p>
           </div>
           <button
             type="button"
@@ -207,6 +225,65 @@ export function AppShell({
           {visibleItems.map((item) => {
             const Icon = item.icon;
             const active = item.key === activeMenu;
+            if (item.key === "settings") {
+              return (
+                <div key={item.key}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeMenu === "settings") {
+                        setSettingsSubOpen((v) => !v);
+                      } else {
+                        setSettingsSubOpen(true);
+                        handleSelect("settings");
+                      }
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-all duration-200 ${
+                      active
+                        ? "bg-blue-600 text-white shadow-glow"
+                        : "text-slate-300 hover:bg-industrial-elevated hover:text-white"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                        settingsSubOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {settingsSubOpen && (
+                    <div className="ml-3.5 mt-1 space-y-0.5 border-l border-[#1e2d4a] pl-3">
+                      {SETTINGS_SUB_ITEMS.map((sub) => {
+                        const SubIcon = sub.icon;
+                        const subActive =
+                          activeMenu === "settings" && activeSettingsTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectSettingsTab?.(sub.id);
+                              handleSelect("settings");
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                              subActive
+                                ? "border border-blue-500/40 bg-blue-600/20 text-blue-300"
+                                : "text-slate-400 hover:bg-industrial-elevated hover:text-slate-100"
+                            }`}
+                          >
+                            <SubIcon className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
             return (
               <button
                 key={item.key}
@@ -286,6 +363,7 @@ export function AppShell({
             >
               <Menu className="h-4 w-4" />
             </button>
+            <BrandLogo size="sm" className="lg:hidden" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-emerald-400" />

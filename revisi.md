@@ -1,3 +1,3 @@
 # DRAFT REVISI (SUDAH DITERAPKAN)
 
-Revisi v2.14 (Pembuatan aset logo app icon PRMS Welding Plant 2 Konsep B, pemasangan `src/app/icon.png`, `src/app/apple-icon.png`, `src/app/manifest.ts`, `public/favicon.ico`, `public/icons/*`, serta metadata icon & `getOptionalFaviconUrl_()` pada `gas/index.html` dan `gas/code.gs`) telah diterapkan, diverifikasi sintaks & tipenya, dan disinkronkan ke Zona Bawah `prd.md`.
+Revisi v2.15 (Penyelarasan penuh frontend Next.js `src/` dengan GAS v2.14 menggunakan Logo 2 PT Nusa Toyotetsu, judul `PRMS WELDING PLANT 2`, tab `Settings > Group Leader` dengan upload/download Excel `NIK/NAMA/SHIFT`, Delete GL, modal `Unduh ZIP`, tombol `Sinkronkan Foto Drive`, serta konfigurasi sinkronisasi otomatis GAS ↔ GitHub ↔ Vercel di `gas/appsscript.json`, `.clasp.json.example`, dan `.github/workflows/gas-sync.yml`) telah diterapkan, lolos `tsc --noEmit` & `next build`, dan disinkronkan ke Zona Bawah `prd.md`.

@@ -17,9 +17,9 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: "PRMS | Production Report Monitoring System",
+  title: "PRMS Welding Plant 2 | Production Report Monitoring System",
   description:
-    "Enterprise Manufacturing Execution System for Group Leader Daily Photo Production Report Monitoring & Compliance Analytics",
+    "Enterprise Manufacturing Execution System for Welding Plant 2 Group Leader Daily Photo Production Report Monitoring & Compliance Analytics",
 };
 
 export default function RootLayout({

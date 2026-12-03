@@ -10,6 +10,13 @@ export function exportToExcel(
   rows: Record<string, string | number>[]
 ): void {
   const worksheet = XLSX.utils.json_to_sheet(rows);
+  Object.keys(worksheet).forEach((addr) => {
+    if (addr[0] === "!") return;
+    const cell = worksheet[addr] as XLSX.CellObject | undefined;
+    if (cell && cell.t === "s" && /^\d+$/.test(String(cell.v))) {
+      cell.z = "@";
+    }
+  });
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31));
   XLSX.writeFile(workbook, `${filename}.xlsx`);

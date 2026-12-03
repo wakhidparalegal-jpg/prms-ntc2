@@ -20,6 +20,7 @@ import type {
   MasterDataResponse,
   NotificationItem,
   SessionUser,
+  SettingsTab,
 } from "@/types/prms";
 
 const PUBLIC_GL_USER: SessionUser = {
@@ -41,6 +42,7 @@ export function PrmsApp({
   const [activeMenu, setActiveMenu] = useState<MenuKey>(
     initialUser ? "dashboard" : "upload"
   );
+  const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>("gl");
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [masterData, setMasterData] = useState<MasterDataResponse | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -128,7 +130,9 @@ export function PrmsApp({
     <AppShell
       user={user}
       activeMenu={activeMenu}
+      activeSettingsTab={activeSettingsTab}
       onSelectMenu={setActiveMenu}
+      onSelectSettingsTab={setActiveSettingsTab}
       onRefresh={handleManualRefresh}
       refreshing={loadingMaster}
       notifications={notifications}
@@ -184,6 +188,7 @@ export function PrmsApp({
               masterData={masterData}
               refreshToken={refreshToken}
               onOpenReportDetail={setDetailReportId}
+              onDataChanged={handleManualRefresh}
             />
           )}
 
@@ -200,6 +205,7 @@ export function PrmsApp({
               masterData={masterData}
               refreshToken={refreshToken}
               onOpenReportDetail={setDetailReportId}
+              onDataChanged={handleManualRefresh}
             />
           )}
 
@@ -222,6 +228,8 @@ export function PrmsApp({
             <SettingsModule
               masterData={masterData}
               onDataChanged={handleManualRefresh}
+              activeTab={activeSettingsTab}
+              onTabChange={setActiveSettingsTab}
             />
           )}
         </>
