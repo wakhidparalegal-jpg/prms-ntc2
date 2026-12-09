@@ -30,7 +30,8 @@ var DAY_NAMES = {
 // ============================================================================
 var COL_USERS = {
   USER_ID: 0, EMAIL: 1, FULL_NAME: 2, PASSWORD_HASH: 3, SALT: 4,
-  ROLE: 5, GL_ID: 6, IS_ACTIVE: 7, CREATED_AT: 8, LAST_LOGIN_AT: 9
+  ROLE: 5, GL_ID: 6, IS_ACTIVE: 7, CREATED_AT: 8, LAST_LOGIN_AT: 9,
+  RESET_PASSWORD: 10
 };
 
 var COL_GL = {
@@ -467,6 +468,21 @@ function handleGetWarmupBundle_(payload, actor) {
 // ============================================================================
 // AUTHENTICATION & AUTHORIZATION
 // ============================================================================
+function ensureUsersResetColumn_(userSheet) {
+  if (!userSheet) return;
+  var targetCol = COL_USERS.RESET_PASSWORD + 1;
+  if (userSheet.getLastColumn() < targetCol) {
+    var hdr = userSheet.getRange(1, targetCol);
+    hdr.setValue('ResetPassword');
+    hdr.setBackground('#0F172A');
+    hdr.setFontColor('#F8FAFC');
+    hdr.setFontWeight('bold');
+    var maxRows = Math.max(userSheet.getMaxRows() - 1, 1);
+    userSheet.getRange(2, targetCol, maxRows, 1).setNumberFormat('@');
+    SpreadsheetApp.flush();
+  }
+}
+
 function handleLogin_(payload) {
   var userInput = String(payload.email || '').trim().toLowerCase();
   var password = String(payload.password || '');
@@ -481,10 +497,19 @@ function handleLogin_(payload) {
     return { ok: false, error: 'Database belum diinisialisasi. Jalankan setupPRMS() terlebih dahulu.' };
   }
 
-  var rows = readRows_(userSheet);
+  ensureUsersResetColumn_(userSheet);
+
+  var lastRow = userSheet.getLastRow();
+  var lastCol = userSheet.getLastColumn();
+  if (lastRow <= 1 || lastCol === 0) {
+    return { ok: false, error: 'User atau password tidak sesuai.' };
+  }
+
+  var rawRows = userSheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
   var candidates = [];
-  for (var i = 0; i < rows.length; i++) {
-    var r = rows[i];
+  for (var i = 0; i < rawRows.length; i++) {
+    var r = rawRows[i];
+    if (!r[COL_USERS.USER_ID]) continue;
     var storedUser = String(r[COL_USERS.EMAIL] || '').trim().toLowerCase();
     var atIdx = storedUser.indexOf('@');
     var storedPrefix = atIdx > 0 ? storedUser.substring(0, atIdx) : storedUser;
@@ -498,7 +523,7 @@ function handleLogin_(payload) {
     else if (storedName && storedName === userInput) priority = 4;
 
     if (priority > 0) {
-      candidates.push({ rowIndex: i, row: r, priority: priority });
+      candidates.push({ rowNum: i + 2, row: r, priority: priority });
     }
   }
 
@@ -507,30 +532,65 @@ function handleLogin_(payload) {
     var aAdmin = a.row[COL_USERS.ROLE] === 'ADMIN' ? 0 : 1;
     var bAdmin = b.row[COL_USERS.ROLE] === 'ADMIN' ? 0 : 1;
     if (payload.adminOnly && aAdmin !== bAdmin) return aAdmin - bAdmin;
-    return a.rowIndex - b.rowIndex;
+    return a.rowNum - b.rowNum;
   });
 
   var blockedNonAdmin = false;
   for (var c = 0; c < candidates.length; c++) {
     var cand = candidates[c];
     var cr = cand.row;
-    var salt = cr[COL_USERS.SALT];
-    var expectedHash = cr[COL_USERS.PASSWORD_HASH];
-    var actualHash = computeSha256Hex_(salt + ':' + password);
-    if (actualHash !== expectedHash) {
-      continue;
-    }
-    if (!isTrue_(cr[COL_USERS.IS_ACTIVE])) {
-      return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh Administrator.' };
-    }
-    if (payload.adminOnly && cr[COL_USERS.ROLE] !== 'ADMIN') {
-      blockedNonAdmin = true;
-      continue;
+    var rawReset = String(cr[COL_USERS.RESET_PASSWORD] || '');
+    var pendingReset = rawReset.trim();
+    var usedSheetReset = false;
+
+    if (pendingReset !== '') {
+      if (password !== rawReset && password !== pendingReset) {
+        continue;
+      }
+      if (!isTrue_(cr[COL_USERS.IS_ACTIVE])) {
+        return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh Administrator.' };
+      }
+      if (payload.adminOnly && cr[COL_USERS.ROLE] !== 'ADMIN') {
+        blockedNonAdmin = true;
+        continue;
+      }
+      if (pendingReset.length < 6) {
+        return { ok: false, error: 'Kolom ResetPassword di Google Sheets minimal 6 karakter.' };
+      }
+      usedSheetReset = true;
+    } else {
+      var salt = cr[COL_USERS.SALT];
+      var expectedHash = cr[COL_USERS.PASSWORD_HASH];
+      var actualHash = computeSha256Hex_(salt + ':' + password);
+      if (actualHash !== expectedHash) {
+        continue;
+      }
+      if (!isTrue_(cr[COL_USERS.IS_ACTIVE])) {
+        return { ok: false, error: 'Akun Anda sedang dinonaktifkan oleh Administrator.' };
+      }
+      if (payload.adminOnly && cr[COL_USERS.ROLE] !== 'ADMIN') {
+        blockedNonAdmin = true;
+        continue;
+      }
     }
 
     var nowStr = nowDateTimeStr_();
-    userSheet.getRange(cand.rowIndex + 2, COL_USERS.LAST_LOGIN_AT + 1).setValue(nowStr);
-    SpreadsheetApp.flush();
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      if (usedSheetReset) {
+        var newSalt = generateRandomToken_(16);
+        var newHash = computeSha256Hex_(newSalt + ':' + pendingReset);
+        userSheet.getRange(cand.rowNum, COL_USERS.PASSWORD_HASH + 1).setValue(newHash);
+        userSheet.getRange(cand.rowNum, COL_USERS.SALT + 1).setValue(newSalt);
+        userSheet.getRange(cand.rowNum, COL_USERS.RESET_PASSWORD + 1).setValue('');
+      }
+      userSheet.getRange(cand.rowNum, COL_USERS.LAST_LOGIN_AT + 1).setValue(nowStr);
+      SpreadsheetApp.flush();
+      if (usedSheetReset) bumpDataVersion_();
+    } finally {
+      lock.releaseLock();
+    }
 
     var userObj = {
       userId: cr[COL_USERS.USER_ID],
@@ -541,6 +601,9 @@ function handleLogin_(payload) {
       isActive: true
     };
 
+    if (usedSheetReset) {
+      writeAuditLog_(userObj, 'RESET_PASSWORD_SHEET', 'Users', userObj.userId, 'Reset password otomatis via kolom ResetPassword Google Sheets');
+    }
     writeAuditLog_(userObj, 'LOGIN', 'Users', userObj.userId, 'Login berhasil ke sistem PRMS');
     return { ok: true, user: userObj };
   }
@@ -2088,7 +2151,10 @@ function handleCrudUser_(payload, actor) {
       var hash = computeSha256Hex_(salt + ':' + password);
       var nowStr = nowDateTimeStr_();
 
-      sheet.appendRow([newUserId, email, fullName, hash, salt, role, glId, 'TRUE', nowStr, '']);
+      sheet.appendRow([newUserId, email, fullName, hash, salt, role, glId, 'TRUE', nowStr, '', '']);
+      if (sheet.getLastColumn() >= COL_USERS.RESET_PASSWORD + 1) {
+        sheet.getRange(sheet.getLastRow(), COL_USERS.RESET_PASSWORD + 1).setNumberFormat('@');
+      }
       SpreadsheetApp.flush();
       writeAuditLog_(actor, 'CREATE_USER', 'Users', newUserId, 'Membuat user ' + email + ' (' + role + ')');
       return { ok: true, userId: newUserId };
@@ -2122,6 +2188,9 @@ function handleCrudUser_(payload, actor) {
       var newHash = computeSha256Hex_(newSalt + ':' + newPass);
       sheet.getRange(rowNum, COL_USERS.PASSWORD_HASH + 1).setValue(newHash);
       sheet.getRange(rowNum, COL_USERS.SALT + 1).setValue(newSalt);
+      if (sheet.getLastColumn() >= COL_USERS.RESET_PASSWORD + 1) {
+        sheet.getRange(rowNum, COL_USERS.RESET_PASSWORD + 1).setValue('');
+      }
       SpreadsheetApp.flush();
       writeAuditLog_(actor, 'RESET_PASSWORD', 'Users', userId, 'Reset password untuk user ' + cur[COL_USERS.EMAIL]);
       return { ok: true };

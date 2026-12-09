@@ -411,8 +411,9 @@
     if (!file) return false;
     var mime = String(file.type || '').toLowerCase();
     if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].indexOf(mime) !== -1) return true;
-    if (fromCamera && (mime === '' || mime.indexOf('image/') === 0)) return true;
-    if (!mime && /\.(jpe?g|png|webp)$/i.test(String(file.name || ''))) return true;
+    if (mime.indexOf('image/') === 0) return true;
+    if (fromCamera && mime === '') return true;
+    if (!mime && /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(String(file.name || ''))) return true;
     return false;
   }
 
@@ -1409,7 +1410,7 @@
     var webviewWarnHtml = isInAppWebview
       ? '<div class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">' +
         '<strong class="text-amber-300">Terdeteksi Browser Bawaan Aplikasi (WhatsApp/MedSos):</strong> ' +
-        'Jika kamera HP tidak terbuka, ketuk menu titik tiga di pojok kanan atas lalu pilih <strong>Buka di Chrome / Safari</strong>.' +
+        'Agar bisa menandai banyak foto sekaligus di galeri dan membuka kamera dengan lancar, ketuk menu titik tiga di pojok kanan atas lalu pilih <strong>Buka di Chrome / Safari</strong>.' +
         '</div>'
       : '';
 
@@ -1440,13 +1441,14 @@
       '<label id="up-gallery-label" class="mes-btn mes-btn-secondary relative w-full cursor-pointer overflow-hidden px-4 py-2.5 sm:w-auto">' +
       svgIcon('M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z', 'h-4 w-4 shrink-0 text-blue-400') +
       '<span>Pilih dari Galeri / File</span>' +
-      '<input id="up-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />' +
+      '<input id="up-file-input" type="file" accept="image/*" multiple class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />' +
       '</label>' +
       '</div>' +
-      '<p class="mt-3 text-[11px] text-slate-500">PC/Laptop mendukung drag &amp; drop ke kotak ini. Di HP, gunakan Google Chrome / Safari (hindari browser bawaan WhatsApp).</p>' +
-      '<input id="up-replace-input" type="file" accept="image/*,.jpg,.jpeg,.png,.webp" class="hidden" />' +
+      '<p class="mt-3 text-[11px] text-slate-500">Di HP, ketuk &amp; tandai beberapa foto sekaligus di galeri (gunakan Chrome / Safari). Di PC/Laptop bisa Ctrl+Klik atau drag &amp; drop ke kotak ini.</p>' +
+      '<input id="up-replace-input" type="file" accept="image/*" class="hidden" />' +
       '</div>' +
-      '<div id="up-preview-grid" class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4"></div>' +
+      '<div id="up-queue-bar" class="hidden-view mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1e2d4a] bg-[#0d1322] px-3.5 py-2.5 text-xs"></div>' +
+      '<div id="up-preview-grid" class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4"></div>' +
       '</div>' +
       '<div id="up-progress-box" class="hidden-view rounded-xl border border-blue-500/40 bg-blue-950/25 p-4">' +
       '<div class="flex justify-between text-xs"><span id="up-progress-label" class="text-blue-200">Mengunggah...</span><span id="up-progress-pct" class="font-bold text-blue-400">0%</span></div>' +
@@ -1540,14 +1542,52 @@
       });
     }
 
+    var processingCount = 0;
+
+    function updateQueueBar() {
+      var bar = document.getElementById('up-queue-bar');
+      var submitBtn = document.getElementById('up-submit-btn');
+      if (submitBtn) submitBtn.disabled = processingCount > 0;
+      if (!bar) return;
+      if (!STATE.uploadQueue.length && processingCount <= 0) {
+        bar.classList.add('hidden-view');
+        bar.innerHTML = '';
+        return;
+      }
+      bar.classList.remove('hidden-view');
+      var procHtml = processingCount > 0
+        ? '<span class="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-300">Memproses ' + processingCount + ' foto...</span>'
+        : '';
+      var clearHtml = STATE.uploadQueue.length > 1
+        ? '<button type="button" id="up-clear-all-btn" class="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-600 hover:text-white">Hapus Semua</button>'
+        : '';
+      bar.innerHTML = '<div class="flex flex-wrap items-center gap-2">' +
+        '<span class="font-semibold text-white">Antrean Foto (' + STATE.uploadQueue.length + ' foto siap upload)</span>' +
+        procHtml + '</div>' + clearHtml;
+      var clearBtn = document.getElementById('up-clear-all-btn');
+      if (clearBtn) {
+        clearBtn.onclick = function() {
+          STATE.uploadQueue.forEach(function(item) { try { URL.revokeObjectURL(item.url); } catch (ex) {} });
+          STATE.uploadQueue = [];
+          renderPreviewGrid();
+        };
+      }
+    }
+
     function addFiles(files, fromCamera) {
       if (!files || !files.length) return;
+      processingCount += files.length;
+      updateQueueBar();
       var tasks = [];
       for (var i = 0; i < files.length; i++) {
         tasks.push(
           prepareUploadImage(files[i], fromCamera).then(function(res) {
-            if (!res || !res.file) return;
-            STATE.uploadQueue.push({ file: res.file, url: URL.createObjectURL(res.file), status: 'queued' });
+            if (res && res.file) {
+              STATE.uploadQueue.push({ file: res.file, url: URL.createObjectURL(res.file), status: 'queued' });
+            }
+          }).finally(function() {
+            processingCount = Math.max(0, processingCount - 1);
+            renderPreviewGrid();
           })
         );
       }
@@ -1557,6 +1597,7 @@
     }
 
     function renderPreviewGrid() {
+      updateQueueBar();
       var grid = document.getElementById('up-preview-grid');
       if (!grid) return;
       grid.innerHTML = STATE.uploadQueue.map(function(item, idx) {

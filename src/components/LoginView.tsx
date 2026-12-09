@@ -151,15 +151,17 @@ export function LoginView({
         </button>
       </form>
 
-      <div className="mt-5 rounded-xl border border-industrial-border bg-industrial-surface/80 p-3.5 text-xs text-slate-400">
-        <p className="font-semibold text-slate-300">
-          Catatan Akun Admin:
+      <div className="mt-5 rounded-xl border border-industrial-border bg-industrial-surface/80 p-3.5 text-xs leading-relaxed text-slate-400">
+        <p className="font-semibold text-slate-200">
+          Lupa Akun atau Password?
         </p>
         <p className="mt-1">
-          Akun awal Admin: <code className="text-blue-400">admin@prms.id</code>{" "}
-          (atau <code className="text-blue-400">ADMIN</code> setelah{" "}
-          <code className="text-slate-300">resetAkunAdmin()</code>) /{" "}
-          <code className="text-blue-400">Admin@123</code>.
+          Buka Google Sheets tab <code className="text-blue-400">Users</code>:
+          nama akun tersimpan di kolom <code className="text-slate-200">Email</code>.
+          Untuk reset password, isi password baru (min. 6 karakter) di kolom{" "}
+          <code className="text-blue-400">ResetPassword</code> lalu login
+          dengan password baru tersebut (kolom otomatis dibersihkan kembali
+          setelah login berhasil).
         </p>
       </div>
     </>

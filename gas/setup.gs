@@ -19,7 +19,8 @@ var PRMS_ROOT_DRIVE_FOLDER = 'PRODUCTION_REPORTS';
 var PRMS_SCHEMA = {
   Users: [
     'UserId', 'Email', 'FullName', 'PasswordHash', 'Salt',
-    'Role', 'GlId', 'IsActive', 'CreatedAt', 'LastLoginAt'
+    'Role', 'GlId', 'IsActive', 'CreatedAt', 'LastLoginAt',
+    'ResetPassword'
   ],
   GroupLeaders: [
     'GlId', 'EmployeeId', 'GlCode', 'FullName', 'DepartmentId',
@@ -205,8 +206,11 @@ function seedInitialMasterData_(ss) {
     ]);
   }
 
-  // 5. Users (Password terenkripsi SHA-256 + Salt)
+  // 5. Users (Password terenkripsi SHA-256 + Salt; kolom ResetPassword diformat plain text)
   var userSheet = ss.getSheetByName('Users');
+  if (userSheet) {
+    userSheet.getRange(2, 11, Math.max(userSheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
+  }
   if (userSheet.getLastRow() <= 1) {
     var seedUsers = [
       { id: 'USR-001', email: 'admin@prms.id', name: 'System Administrator', pass: 'Admin@123', role: 'ADMIN', glId: '' },
@@ -221,9 +225,9 @@ function seedInitialMasterData_(ss) {
       var u = seedUsers[i];
       var salt = generateRandomToken_(16);
       var hash = computeSha256Hex_(salt + ':' + u.pass);
-      userRows.push([u.id, u.email, u.name, hash, salt, u.role, u.glId, 'TRUE', nowStr, '']);
+      userRows.push([u.id, u.email, u.name, hash, salt, u.role, u.glId, 'TRUE', nowStr, '', '']);
     }
-    userSheet.getRange(2, 1, userRows.length, 10).setValues(userRows);
+    userSheet.getRange(2, 1, userRows.length, 11).setValues(userRows);
   }
 }
 
@@ -460,15 +464,16 @@ function resetAkunAdmin() {
 
   var salt = generateRandomToken_(16);
   var hash = computeSha256Hex_(salt + ':' + ADMIN_PASS);
-  var rowValues = [existingUserId, ADMIN_USER, 'System Administrator', hash, salt, 'ADMIN', '', 'TRUE', existingCreatedAt, ''];
+  var rowValues = [existingUserId, ADMIN_USER, 'System Administrator', hash, salt, 'ADMIN', '', 'TRUE', existingCreatedAt, '', ''];
 
+  userSheet.getRange(2, 11, Math.max(userSheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
   if (targetRowNum !== -1) {
-    var rng = userSheet.getRange(targetRowNum, 1, 1, 10);
+    var rng = userSheet.getRange(targetRowNum, 1, 1, 11);
     rng.setNumberFormat('@');
     rng.setValues([rowValues]);
   } else {
     userSheet.appendRow(rowValues);
-    userSheet.getRange(userSheet.getLastRow(), 1, 1, 10).setNumberFormat('@');
+    userSheet.getRange(userSheet.getLastRow(), 1, 1, 11).setNumberFormat('@');
   }
 
   SpreadsheetApp.flush();

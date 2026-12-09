@@ -68,8 +68,14 @@ function resolveUploadFileName(
 function isSupportedImageFile(file: File, fromCamera: boolean): boolean {
   const mime = (file.type || "").toLowerCase();
   if (ACCEPTED_MIMES.has(mime)) return true;
-  if (fromCamera && (mime === "" || mime.startsWith("image/"))) return true;
-  if (!mime && /\.(jpe?g|png|webp)$/i.test(file.name || "")) return true;
+  if (mime.startsWith("image/")) return true;
+  if (fromCamera && mime === "") return true;
+  if (
+    !mime &&
+    /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(file.name || "")
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -229,7 +235,17 @@ export function UploadReportModule({
   const [reportDate, setReportDate] = useState(masterData.today);
   const [glId, setGlId] = useState(defaultGL?.glId || "");
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
+  const [processingCount, setProcessingCount] = useState(0);
   const [dragActive, setDragActive] = useState(false);
+  const [isInAppWebview, setIsInAppWebview] = useState(false);
+
+  useEffect(() => {
+    setIsInAppWebview(
+      /WhatsApp|FBAN|FBAV|Instagram|Line\/|Telegram/i.test(
+        navigator.userAgent || ""
+      )
+    );
+  }, []);
 
   const [existingBanner, setExistingBanner] = useState<{
     exists: boolean;
@@ -395,19 +411,25 @@ export function UploadReportModule({
 
   const addFiles = async (fileList: FileList | null, fromCamera = false) => {
     if (!fileList || fileList.length === 0) return;
-    const validPhotos: QueuedPhoto[] = [];
-    for (let i = 0; i < fileList.length; i++) {
-      const processed = await prepareSingleImage(fileList[i], fromCamera);
-      if (!processed) continue;
-      validPhotos.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        file: processed,
-        previewUrl: URL.createObjectURL(processed),
-        status: "queued",
-      });
-    }
-    if (validPhotos.length > 0) {
-      setPhotos((prev) => [...prev, ...validPhotos]);
+    const files = Array.from(fileList);
+    setProcessingCount((c) => c + files.length);
+    for (const file of files) {
+      try {
+        const processed = await prepareSingleImage(file, fromCamera);
+        if (processed) {
+          setPhotos((prev) => [
+            ...prev,
+            {
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              file: processed,
+              previewUrl: URL.createObjectURL(processed),
+              status: "queued",
+            },
+          ]);
+        }
+      } finally {
+        setProcessingCount((c) => Math.max(0, c - 1));
+      }
     }
   };
 
@@ -460,6 +482,13 @@ export function UploadReportModule({
       const target = prev.find((p) => p.id === id);
       if (target) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((p) => p.id !== id);
+    });
+  };
+
+  const clearAllPhotos = () => {
+    setPhotos((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [];
     });
   };
 
@@ -619,6 +648,21 @@ export function UploadReportModule({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      {isInAppWebview && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+          <div>
+            <p className="font-semibold text-amber-300">
+              Terdeteksi Browser Bawaan Aplikasi (WhatsApp/MedSos)
+            </p>
+            <p className="mt-0.5">
+              Agar bisa menandai banyak foto sekaligus di galeri dan membuka kamera dengan lancar, ketuk menu titik tiga di pojok kanan atas lalu pilih{" "}
+              <strong>Buka di Chrome / Safari</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
       {existingBanner.exists && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
@@ -753,7 +797,7 @@ export function UploadReportModule({
                 <span>Pilih dari Galeri / File</span>
                 <input
                   type="file"
-                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   multiple
                   className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   onChange={(e) => {
@@ -765,22 +809,48 @@ export function UploadReportModule({
             </div>
 
             <p className="mt-3 text-[11px] text-slate-500">
-              Di PC/Laptop juga dapat drag &amp; drop foto ke area ini.
+              Di HP, ketuk &amp; tandai beberapa foto sekaligus di galeri (gunakan Chrome / Safari). Di PC/Laptop bisa Ctrl+Klik atau drag &amp; drop ke area ini.
             </p>
 
             <input
               ref={replaceInputRef}
               type="file"
-              accept="image/*,.jpg,.jpeg,.png,.webp"
+              accept="image/*"
               className="hidden"
               onChange={handleReplaceFile}
             />
           </div>
 
-          {/* Preview Grid */}
-          {photos.length > 0 && (
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-              {photos.map((p, idx) => (
+          {/* Queue Summary + Preview Grid */}
+          {(photos.length > 0 || processingCount > 0) && (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-industrial-border bg-industrial-surface/70 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2 text-slate-200">
+                  <span className="font-semibold text-white">
+                    Antrean Foto ({photos.length} foto siap upload)
+                  </span>
+                  {processingCount > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-300">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Memproses {processingCount} foto...
+                    </span>
+                  )}
+                </div>
+                {!submitting && photos.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={clearAllPhotos}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300 transition hover:bg-red-600 hover:text-white"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Hapus Semua
+                  </button>
+                )}
+              </div>
+
+              {photos.length > 0 && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                  {photos.map((p, idx) => (
                 <div
                   key={p.id}
                   className="overflow-hidden rounded-xl border border-industrial-border bg-industrial-surface"
@@ -834,6 +904,8 @@ export function UploadReportModule({
                   </div>
                 </div>
               ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -864,8 +936,8 @@ export function UploadReportModule({
 
           <button
             type="submit"
-            disabled={submitting}
-            className="mes-btn-emerald px-6 py-3"
+            disabled={submitting || processingCount > 0}
+            className="mes-btn-emerald px-6 py-3 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? (
               <>
