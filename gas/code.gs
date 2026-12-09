@@ -555,7 +555,7 @@ function handleLogin_(payload) {
         continue;
       }
       if (pendingReset.length < 6) {
-        return { ok: false, error: 'Kolom ResetPassword di Google Sheets minimal 6 karakter.' };
+        return { ok: false, error: 'Kolom ResetPassword di Data Base minimal 6 karakter.' };
       }
       usedSheetReset = true;
     } else {
@@ -602,7 +602,7 @@ function handleLogin_(payload) {
     };
 
     if (usedSheetReset) {
-      writeAuditLog_(userObj, 'RESET_PASSWORD_SHEET', 'Users', userObj.userId, 'Reset password otomatis via kolom ResetPassword Google Sheets');
+      writeAuditLog_(userObj, 'RESET_PASSWORD_SHEET', 'Users', userObj.userId, 'Reset password otomatis via kolom ResetPassword Data Base');
     }
     writeAuditLog_(userObj, 'LOGIN', 'Users', userObj.userId, 'Login berhasil ke sistem PRMS');
     return { ok: true, user: userObj };

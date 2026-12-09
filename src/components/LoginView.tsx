@@ -150,20 +150,6 @@ export function LoginView({
           )}
         </button>
       </form>
-
-      <div className="mt-5 rounded-xl border border-industrial-border bg-industrial-surface/80 p-3.5 text-xs leading-relaxed text-slate-400">
-        <p className="font-semibold text-slate-200">
-          Lupa Akun atau Password?
-        </p>
-        <p className="mt-1">
-          Buka Google Sheets tab <code className="text-blue-400">Users</code>:
-          nama akun tersimpan di kolom <code className="text-slate-200">Email</code>.
-          Untuk reset password, isi password baru (min. 6 karakter) di kolom{" "}
-          <code className="text-blue-400">ResetPassword</code> lalu login
-          dengan password baru tersebut (kolom otomatis dibersihkan kembali
-          setelah login berhasil).
-        </p>
-      </div>
     </>
   );
 
@@ -212,7 +198,7 @@ export function LoginView({
             </div>
             <div className="flex items-center gap-2.5">
               <Activity className="h-4 w-4 text-blue-400" />
-              <span>Sinkronisasi Google Sheets & Google Drive Storage</span>
+              <span>Sinkronisasi Data Base & Google Drive Storage</span>
             </div>
           </div>
         </div>

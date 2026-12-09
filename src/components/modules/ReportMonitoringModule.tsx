@@ -380,7 +380,7 @@ export function ReportMonitoringModule({
                 Tabel Monitoring Harian — {selectedDate}
               </h3>
               <p className="text-xs text-slate-400">
-                Data aktual langsung dari Google Sheets & Drive
+                Data aktual langsung dari Data Base & Drive
               </p>
             </div>
             {loading && <Loader2 className="h-5 w-5 animate-spin text-blue-400" />}
