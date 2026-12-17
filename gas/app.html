@@ -1407,8 +1407,8 @@
       '<div class="border-b border-[#1e2d4a] pb-4"><h2 class="font-display text-lg font-semibold text-white">Formulir Upload Foto Aktivitas Produksi</h2>' +
       '<p class="mt-1 text-xs text-slate-400">Foto diarsipkan ke Data Base: PRODUCTION_REPORTS / GL_XXX_NAMA / TAHUN / BULAN / TANGGAL / IMG_XXX.jpg</p></div>' +
       '<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">' +
-      '<div><label class="mb-1 block text-xs uppercase text-slate-300">Tanggal Laporan *</label><input id="up-date" type="date" value="" class="mes-input" required /></div>' +
-      '<div><label class="mb-1 block text-xs uppercase text-slate-300">Nama Group Leader *</label><select id="up-gl" class="mes-input" required' + (isGLRole ? ' disabled' : '') + '>' + glOpts + '</select></div>' +
+      '<div><label class="mb-1 block text-xs uppercase text-slate-300">Tanggal Laporan *</label><input id="up-date" type="date" value="" class="mes-input" required /><p class="mt-1.5 text-[11px] leading-relaxed text-amber-300/90">Pastikan pilih tanggal, bulan, tahun sesuai dengan Foto laporan produksi yang akan di UPLOAD</p></div>' +
+      '<div><label class="mb-1 block text-xs uppercase text-slate-300">Nama Group Leader *</label><select id="up-gl" class="mes-input" required' + (isGLRole ? ' disabled' : '') + '>' + glOpts + '</select><p class="mt-1.5 text-[11px] leading-relaxed text-amber-300/90">Pilih Group Leader sesuai dengan Foto Laporan Produksi yang akan di Upload</p></div>' +
       '</div>' +
       '<div><label class="mb-1.5 block text-xs uppercase text-slate-300">Upload Foto / Gambar (Kamera HP, Kamera Live, atau Galeri, Maks 1 MB/Foto) *</label>' +
       '<div id="up-dropzone" class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1e2d4a] bg-[#0d1322] px-5 py-7 text-center transition hover:border-blue-500">' +

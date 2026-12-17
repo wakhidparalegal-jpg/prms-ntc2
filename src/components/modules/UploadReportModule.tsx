@@ -706,6 +706,9 @@ export function UploadReportModule({
               className="mes-input"
               required
             />
+            <p className="mt-1.5 text-[11px] leading-relaxed text-amber-300/90">
+              Pastikan pilih tanggal, bulan, tahun sesuai dengan Foto laporan produksi yang akan di UPLOAD
+            </p>
           </div>
 
           <div>
@@ -732,6 +735,9 @@ export function UploadReportModule({
                 </optgroup>
               ))}
             </select>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-amber-300/90">
+              Pilih Group Leader sesuai dengan Foto Laporan Produksi yang akan di Upload
+            </p>
           </div>
         </div>
 
