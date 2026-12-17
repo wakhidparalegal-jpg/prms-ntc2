@@ -232,7 +232,7 @@ export function UploadReportModule({
     ? activeGLs.find((g) => g.glId === user.glId) || null
     : null;
 
-  const [reportDate, setReportDate] = useState(masterData.today);
+  const [reportDate, setReportDate] = useState("");
   const [glId, setGlId] = useState(defaultGL?.glId || "");
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
   const [processingCount, setProcessingCount] = useState(0);
@@ -621,6 +621,7 @@ export function UploadReportModule({
         );
         photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
         setPhotos([]);
+        setReportDate("");
         onUploadComplete();
       } else {
         showToast(

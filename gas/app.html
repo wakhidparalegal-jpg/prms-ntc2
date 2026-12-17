@@ -1407,7 +1407,7 @@
       '<div class="border-b border-[#1e2d4a] pb-4"><h2 class="font-display text-lg font-semibold text-white">Formulir Upload Foto Aktivitas Produksi</h2>' +
       '<p class="mt-1 text-xs text-slate-400">Foto diarsipkan ke Data Base: PRODUCTION_REPORTS / GL_XXX_NAMA / TAHUN / BULAN / TANGGAL / IMG_XXX.jpg</p></div>' +
       '<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">' +
-      '<div><label class="mb-1 block text-xs uppercase text-slate-300">Tanggal Laporan *</label><input id="up-date" type="date" value="' + esc(STATE.master.today) + '" class="mes-input" required /></div>' +
+      '<div><label class="mb-1 block text-xs uppercase text-slate-300">Tanggal Laporan *</label><input id="up-date" type="date" value="" class="mes-input" required /></div>' +
       '<div><label class="mb-1 block text-xs uppercase text-slate-300">Nama Group Leader *</label><select id="up-gl" class="mes-input" required' + (isGLRole ? ' disabled' : '') + '>' + glOpts + '</select></div>' +
       '</div>' +
       '<div><label class="mb-1.5 block text-xs uppercase text-slate-300">Upload Foto / Gambar (Kamera HP, Kamera Live, atau Galeri, Maks 1 MB/Foto) *</label>' +
@@ -1819,6 +1819,9 @@
       // Reset form seketika agar pengguna bebas lanjut atau pindah menu (0 blocking)
       STATE.uploadQueue.forEach(function(item) { try { URL.revokeObjectURL(item.url); } catch (ex) {} });
       STATE.uploadQueue = [];
+      upDate.value = '';
+      var dupEl = document.getElementById('dup-banner');
+      if (dupEl) dupEl.classList.add('hidden-view');
       renderPreviewGrid();
       applyOptimisticUploadToCaches(targetGlId, targetDate, filesToSend.length);
 
