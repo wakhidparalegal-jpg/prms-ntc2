@@ -1,3 +1,3 @@
 # DRAFT REVISI (SUDAH DITERAPKAN)
 
-Revisi v2.23 (penambahan **Target Foto Harian per Group Leader** pada `Settings > Group Leader`, `Group Leader Management`, `Upload Production Report`, `Dashboard`, `Matriks Bulanan`, dan `Report Monitoring` dalam mode informatif Opsi B) telah diterapkan di `gas/` dan `src/` serta disinkronkan ke Zona Bawah `prd.md`.
+Revisi v2.24 (`forceRefresh: true` pada `getMasterData` & `getWarmupBundle` saat tombol **Refresh Data** diklik untuk menembus cache server `CacheService`) telah diterapkan di `gas/code.gs`, `gas/app.html`, dan `src/components/PrmsApp.tsx` serta disinkronkan ke Zona Bawah `prd.md`.

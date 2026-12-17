@@ -59,7 +59,7 @@ export function PrmsApp({
         const [masterRes, notifRes] = await Promise.all([
           gasFetch<MasterDataResponse>(
             "getMasterData",
-            {},
+            force ? { forceRefresh: true } : {},
             {
               cacheKey: `master:${currentUser.userId}`,
               forceRefresh: force,

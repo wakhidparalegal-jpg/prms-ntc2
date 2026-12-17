@@ -429,8 +429,10 @@ function dispatchAction_(action, payload, actor) {
   var res;
   switch (action) {
     case 'getMasterData':
+      if (payload && payload.forceRefresh === true) bumpDataVersion_();
       return handleGetMasterData_(actor);
     case 'getWarmupBundle':
+      if (payload && payload.forceRefresh === true) bumpDataVersion_();
       return handleGetWarmupBundle_(payload, actor);
     case 'getDashboardData':
       return handleGetDashboardData_(payload, actor);

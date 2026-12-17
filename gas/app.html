@@ -252,11 +252,15 @@
     return STATE.master ? JSON.parse(JSON.stringify(STATE.master)) : null;
   }
 
-  function silentWarmupSync(force) {
+  function silentWarmupSync(force, forceServerRefresh) {
     var todayStr = STATE.dashboardDate || (STATE.master && STATE.master.today) || '';
     var monthStr = (STATE.compState && STATE.compState.month) || (todayStr ? todayStr.substring(0, 7) : '');
     setSyncIndicator(true);
-    return runGasFn('apiCall', STATE.token, 'getWarmupBundle', { date: todayStr, month: monthStr })
+    return runGasFn('apiCall', STATE.token, 'getWarmupBundle', {
+      date: todayStr,
+      month: monthStr,
+      forceRefresh: Boolean(forceServerRefresh)
+    })
       .then(function(bundle) {
         setSyncIndicator(false);
         if (!bundle || !bundle.ok) return bundle;
@@ -3743,8 +3747,8 @@
 
     document.getElementById('refresh-data-btn').onclick = function() {
       invalidateCache(['master', 'notifs', 'dashboard', 'monitoring', 'history', 'analytics', 'audit', 'detail']);
-      silentWarmupSync(true);
-      showToast('info', 'Sinkronisasi Data', 'Memperbarui data terbaru di latar belakang.');
+      silentWarmupSync(true, true);
+      showToast('info', 'Sinkronisasi Data', 'Memperbarui data terbaru langsung dari Data Base.');
     };
 
     document.getElementById('notif-toggle-btn').onclick = function() {
