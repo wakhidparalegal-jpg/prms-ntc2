@@ -30,6 +30,8 @@ import {
 import { gasFetch } from "@/lib/client-cache";
 import { exportToExcel } from "@/lib/export-utils";
 import {
+  getAchievementColorClass,
+  getComplianceColorClass,
   normalizeNikClient,
   normalizeTargetPhotosClient,
   PhotoTargetCount,
@@ -156,6 +158,18 @@ export function DashboardModule({
       obj["Hari Wajib"] = r.requiredDays;
       obj["Belum Upload"] = r.missedDays;
       obj["Kepatuhan (%)"] = r.compliancePct;
+      const rTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
+      const rTotalPhotos = Number(r.totalPhotos ?? 0);
+      const rMonthlyTarget = Number(
+        r.monthlyTargetPhotos ?? rTarget * Number(r.requiredDays || 0)
+      );
+      const rAch = Number(
+        r.achievementPct ??
+          (rMonthlyTarget > 0 ? (rTotalPhotos / rMonthlyTarget) * 100 : 0)
+      );
+      obj["Total Foto"] = rTotalPhotos;
+      obj["Target Foto Bulan Ini"] = rMonthlyTarget;
+      obj["Capaian (%)"] = Number(rAch.toFixed(2));
       return obj;
     });
     exportToExcel(
@@ -190,12 +204,19 @@ export function DashboardModule({
   }
 
   const { summary, charts, statusRows } = data;
+  const shiftBreakdown = data.shiftBreakdown || [];
+  const glComparison = charts.glComparison || [];
+  const glChartHeight = Math.max(260, glComparison.length * 36);
   const totalGlCount = matrix?.rows?.length || 0;
   const missedGlCount =
     matrix?.rows?.filter((r) => r.missedDays > 0).length || 0;
   const perfectGlCount =
     matrix?.rows?.filter((r) => r.requiredDays > 0 && r.missedDays === 0)
       .length || 0;
+
+  const targetToday = Number(summary.targetPhotosToday || 0);
+  const dailyAchPct = Number(summary.dailyPhotoAchievementPct || 0);
+  const monthlyAvgAchPct = Number(summary.monthlyAverageAchievementPct || 0);
 
   const cards = [
     {
@@ -224,7 +245,10 @@ export function DashboardModule({
       value: summary.photosToday,
       icon: Camera,
       accent: "text-cyan-400 bg-cyan-500/15",
-      sub: "Tersimpan di Data Base",
+      sub:
+        targetToday > 0
+          ? `Target ${targetToday} foto • Capaian ${dailyAchPct.toFixed(0)}%`
+          : "Tersimpan di Data Base",
     },
     {
       label: "Compliance Hari Ini",
@@ -238,7 +262,7 @@ export function DashboardModule({
       value: `${summary.monthlyAverageCompliancePct}%`,
       icon: TrendingUp,
       accent: "text-blue-400 bg-blue-500/15",
-      sub: "Berbasis hari kerja",
+      sub: `Kepatuhan • Capaian ${monthlyAvgAchPct.toFixed(0)}%`,
     },
   ];
 
@@ -297,6 +321,90 @@ export function DashboardModule({
           );
         })}
       </div>
+
+      {/* Ringkasan Capaian & Kepatuhan per Shift */}
+      {shiftBreakdown.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {shiftBreakdown.map((sb) => (
+            <div key={sb.shiftId} className="mes-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-industrial-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <ShiftBadge shiftCode={sb.shiftCode} shiftName={sb.shiftName} />
+                  <span className="text-xs text-slate-300">
+                    {sb.uploadedGL}/{sb.requiredGL} GL upload
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  Total {sb.totalGL} GL • Belum:{" "}
+                  <strong
+                    className={
+                      sb.pendingGL > 0 ? "text-red-400" : "text-emerald-400"
+                    }
+                  >
+                    {sb.pendingGL}
+                  </strong>
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="rounded-lg border border-industrial-border bg-industrial-bg/70 p-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Kepatuhan Hari Ini</span>
+                    <span
+                      className={`font-display font-bold ${getComplianceColorClass(sb.dailyCompliancePct)}`}
+                    >
+                      {Number(sb.dailyCompliancePct).toFixed(0)}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-blue-500"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, Number(sb.dailyCompliancePct)))}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-slate-400">
+                    Bulan ini:{" "}
+                    <strong className="text-slate-200">
+                      {Number(sb.monthlyCompliancePct).toFixed(1)}%
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-industrial-border bg-industrial-bg/70 p-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Capaian Foto</span>
+                    <span
+                      className={`font-display font-bold ${getAchievementColorClass(sb.dailyAchievementPct)}`}
+                    >
+                      {Number(sb.dailyAchievementPct).toFixed(0)}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-emerald-500"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, Number(sb.dailyAchievementPct)))}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-slate-400">
+                    Hari ini:{" "}
+                    <strong className="text-slate-200">
+                      {sb.photosToday}/{sb.targetPhotosToday}
+                    </strong>{" "}
+                    • Bln:{" "}
+                    <strong className="text-slate-200">
+                      {sb.monthlyPhotos}/{sb.monthlyTargetPhotos}
+                    </strong>{" "}
+                    ({Number(sb.monthlyAchievementPct).toFixed(0)}%)
+                  </p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Charts Row 1: Daily Compliance + Monthly Compliance */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -444,6 +552,64 @@ export function DashboardModule({
           </div>
         </div>
       </div>
+
+      {/* Chart 5: Perbandingan Capaian & Kepatuhan Masing-Masing GL */}
+      {glComparison.length > 0 && (
+        <div className="mes-card min-w-0 p-5">
+          <h3 className="font-display text-base font-semibold text-white">
+            Perbandingan Capaian &amp; Kepatuhan Masing-Masing Group Leader
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Biru = Kepatuhan hari kerja wajib (%) • Hijau = Capaian jumlah foto
+            terhadap target bulanan (%)
+          </p>
+          <div
+            className="mt-4 overflow-y-auto pr-1"
+            style={{ maxHeight: 460 }}
+          >
+            <div className="w-full" style={{ height: glChartHeight }}>
+              <ResponsiveContainer width="100%" height={glChartHeight}>
+                <BarChart
+                  data={glComparison}
+                  layout="vertical"
+                  margin={{ top: 5, right: 20, left: 10, bottom: 5 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1E2D4A" />
+                  <XAxis type="number" domain={[0, "auto"]} stroke="#94A3B8" fontSize={11} />
+                  <YAxis
+                    type="category"
+                    dataKey="glName"
+                    width={135}
+                    stroke="#94A3B8"
+                    fontSize={11}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#0D1322",
+                      borderColor: "#1E2D4A",
+                      borderRadius: "10px",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: "12px" }} />
+                  <Bar
+                    dataKey="compliancePct"
+                    name="Kepatuhan (%)"
+                    fill="#2563EB"
+                    radius={[0, 4, 4, 0]}
+                  />
+                  <Bar
+                    dataKey="achievementPct"
+                    name="Capaian Foto (%)"
+                    fill="#10B981"
+                    radius={[0, 4, 4, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Full-Width Matriks Kepatuhan Upload Gambar per Tanggal (1 Bulan) */}
       <div className="mes-card space-y-4 p-5">
@@ -607,13 +773,14 @@ export function DashboardModule({
                   <th className="px-2.5 text-[10px]">Upload</th>
                   <th className="px-2.5 text-[10px]">Belum</th>
                   <th className="px-2.5 text-[10px]">Patuh</th>
+                  <th className="px-2.5 text-[10px]">Capaian</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredMatrixRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={matrix.days.length + 4}
+                      colSpan={matrix.days.length + 5}
                       className="py-8 text-center text-xs text-slate-400"
                     >
                       Tidak ada Group Leader yang cocok dengan filter.
@@ -621,12 +788,20 @@ export function DashboardModule({
                   </tr>
                 ) : (
                   filteredMatrixRows.map((r) => {
-                    const pctCls =
-                      r.compliancePct >= 95
-                        ? "text-emerald-400"
-                        : r.compliancePct >= 80
-                          ? "text-blue-300"
-                          : "text-red-400";
+                    const pctCls = getComplianceColorClass(r.compliancePct);
+                    const rowTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
+                    const rowTotalPhotos = Number(r.totalPhotos ?? 0);
+                    const rowMonthlyTarget = Number(
+                      r.monthlyTargetPhotos ??
+                        rowTarget * Number(r.requiredDays || 0)
+                    );
+                    const rowAchPct = Number(
+                      r.achievementPct ??
+                        (rowMonthlyTarget > 0
+                          ? (rowTotalPhotos / rowMonthlyTarget) * 100
+                          : 0)
+                    );
+                    const achCls = getAchievementColorClass(rowAchPct);
                     return (
                       <tr key={r.glId}>
                         <td className="matrix-sticky-col">
@@ -643,7 +818,7 @@ export function DashboardModule({
                               shiftName={r.shiftName}
                             />
                             <span className="text-slate-400">
-                              • Target {normalizeTargetPhotosClient(r.targetPhotos, 1)}
+                              • Target {rowTarget}
                             </span>
                           </div>
                         </td>
@@ -657,7 +832,7 @@ export function DashboardModule({
                           if (cell.s === "D" || cell.s === "L") {
                             cls = "mx-done";
                             txt = cell.p ? String(cell.p) : "✓";
-                            statusText = `Sudah Upload (${cell.p || 0}/${normalizeTargetPhotosClient(r.targetPhotos, 1)} foto${cell.t ? `, jam ${cell.t}` : ""})`;
+                            statusText = `Sudah Upload (${cell.p || 0}/${rowTarget} foto${cell.t ? `, jam ${cell.t}` : ""})`;
                           } else if (cell.s === "X" || cell.s === "P") {
                             cls = "mx-miss";
                             txt = "✕";
@@ -708,6 +883,14 @@ export function DashboardModule({
                         >
                           {Number(r.compliancePct).toFixed(0)}%
                         </td>
+                        <td className="whitespace-nowrap px-2">
+                          <div className={`font-display font-bold ${achCls}`}>
+                            {rowAchPct.toFixed(0)}%
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {rowTotalPhotos}/{rowMonthlyTarget}
+                          </div>
+                        </td>
                       </tr>
                     );
                   })
@@ -755,8 +938,26 @@ export function DashboardModule({
                       </td>
                     );
                   })}
-                  <td colSpan={3} className="px-2 text-right text-slate-400">
-                    Bulan {matrix.month}
+                  <td colSpan={4} className="px-2 text-right text-slate-300">
+                    Foto:{" "}
+                    <span className="font-semibold text-white">
+                      {filteredMatrixRows.reduce(
+                        (acc, r) => acc + Number(r.totalPhotos || 0),
+                        0
+                      )}
+                      /
+                      {filteredMatrixRows.reduce(
+                        (acc, r) =>
+                          acc +
+                          Number(
+                            r.monthlyTargetPhotos ??
+                              normalizeTargetPhotosClient(r.targetPhotos, 1) *
+                                Number(r.requiredDays || 0)
+                          ),
+                        0
+                      )}
+                    </span>{" "}
+                    • {matrix.month}
                   </td>
                 </tr>
               </tfoot>
@@ -770,10 +971,11 @@ export function DashboardModule({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-base font-semibold text-white">
-              Status Monitoring Group Leader
+              Status Monitoring, Capaian &amp; Kepatuhan Group Leader
             </h3>
             <p className="text-xs text-slate-400">
-              Hijau = Sudah Upload • Silang Merah = Belum Upload
+              Hijau = Sudah Upload • Silang Merah = Belum Upload • Capaian =
+              Realisasi Foto vs Target • Kepatuhan = Disiplin Hari Kerja
             </p>
           </div>
         </div>
@@ -787,7 +989,8 @@ export function DashboardModule({
                 <th>Department / Area</th>
                 <th>Tanggal Laporan</th>
                 <th>Upload Status</th>
-                <th>Foto / Target</th>
+                <th>Capaian Hari Ini</th>
+                <th>Kepatuhan Bulan Ini</th>
                 <th>Upload Time</th>
                 <th className="text-right">Action</th>
               </tr>
@@ -795,59 +998,103 @@ export function DashboardModule({
             <tbody>
               {statusRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     Belum ada data Group Leader aktif.
                   </td>
                 </tr>
               ) : (
-                statusRows.map((row) => (
-                  <tr key={row.glId}>
-                    <td className="font-medium text-slate-400">{row.no}</td>
-                    <td>
-                      <div className="font-semibold text-white">
-                        {row.glName}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                        <span>{normalizeNikClient(row.employeeId)}</span>
-                        <ShiftBadge
-                          shiftCode={row.shiftCode}
-                          shiftName={row.shiftName}
+                statusRows.map((row) => {
+                  const rTarget = normalizeTargetPhotosClient(row.targetPhotos, 1);
+                  const rDailyAch = Number(
+                    row.dailyAchievementPct ??
+                      (rTarget > 0
+                        ? (Number(row.photoCount || 0) / rTarget) * 100
+                        : 0)
+                  );
+                  const isOffEmpty =
+                    row.status === "OFF" && Number(row.photoCount || 0) === 0;
+                  const rCompPct = Number(row.monthlyCompliancePct || 0);
+                  return (
+                    <tr key={row.glId}>
+                      <td className="font-medium text-slate-400">{row.no}</td>
+                      <td>
+                        <div className="font-semibold text-white">
+                          {row.glName}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                          <span>{normalizeNikClient(row.employeeId)}</span>
+                          <ShiftBadge
+                            shiftCode={row.shiftCode}
+                            shiftName={row.shiftName}
+                          />
+                        </div>
+                      </td>
+                      <td>
+                        <div>{row.departmentName}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {row.areaName}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap">{row.reportDate}</td>
+                      <td>
+                        <StatusBadge status={row.status} />
+                      </td>
+                      <td>
+                        <PhotoTargetCount
+                          photoCount={row.photoCount}
+                          targetPhotos={row.targetPhotos}
                         />
-                      </div>
-                    </td>
-                    <td>
-                      <div>{row.departmentName}</div>
-                      <div className="text-[11px] text-slate-400">
-                        {row.areaName}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap">{row.reportDate}</td>
-                    <td>
-                      <StatusBadge status={row.status} />
-                    </td>
-                    <td>
-                      <PhotoTargetCount
-                        photoCount={row.photoCount}
-                        targetPhotos={row.targetPhotos}
-                      />
-                    </td>
-                    <td className="whitespace-nowrap">{row.uploadTime}</td>
-                    <td className="text-right">
-                      {row.reportId ? (
-                        <button
-                          type="button"
-                          onClick={() => onOpenReportDetail(row.reportId)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-300 transition hover:bg-blue-600 hover:text-white"
+                        <div
+                          className={`mt-0.5 text-[10px] font-semibold ${
+                            isOffEmpty
+                              ? "text-slate-400"
+                              : getAchievementColorClass(rDailyAch)
+                          }`}
                         >
-                          <Eye className="h-3.5 w-3.5" />
-                          View Detail
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-500">-</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                          {isOffEmpty
+                            ? "Jadwal Off"
+                            : `${rDailyAch.toFixed(0)}% dari target`}
+                        </div>
+                        {!isOffEmpty && (
+                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className="h-full rounded-full bg-emerald-500"
+                              style={{
+                                width: `${Math.max(0, Math.min(100, rDailyAch))}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        <div
+                          className={`font-display text-sm font-bold ${getComplianceColorClass(rCompPct)}`}
+                        >
+                          {rCompPct.toFixed(0)}%
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {row.monthlyUploadedDays ?? 0}/
+                          {row.monthlyRequiredDays ?? 0} hari wajib
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap">{row.uploadTime}</td>
+                      <td className="text-right">
+                        {row.reportId ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenReportDetail(row.reportId)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-300 transition hover:bg-blue-600 hover:text-white"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View Detail
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-500">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

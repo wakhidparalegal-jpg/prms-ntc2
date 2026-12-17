@@ -154,6 +154,7 @@ export interface DashboardStatusRow {
   glName: string;
   departmentName: string;
   areaName: string;
+  shiftId?: string;
   shiftName: string;
   shiftCode: string;
   targetPhotos?: number;
@@ -161,10 +162,35 @@ export interface DashboardStatusRow {
   status: ReportStatus;
   indicator: "GREEN" | "YELLOW" | "RED" | "GRAY";
   photoCount: number;
+  dailyAchievementPct?: number;
+  monthlyUploadedDays?: number;
+  monthlyRequiredDays?: number;
+  monthlyCompliancePct?: number;
+  monthlyPhotos?: number;
+  monthlyTargetPhotos?: number;
+  monthlyAchievementPct?: number;
   uploadTime: string;
   uploadedAt: string;
   reportId: string;
   reportIds: string[];
+}
+
+export interface DashboardShiftSummary {
+  shiftId: string;
+  shiftCode: string;
+  shiftName: string;
+  totalGL: number;
+  requiredGL: number;
+  uploadedGL: number;
+  pendingGL: number;
+  dailyCompliancePct: number;
+  photosToday: number;
+  targetPhotosToday: number;
+  dailyAchievementPct: number;
+  monthlyCompliancePct: number;
+  monthlyPhotos: number;
+  monthlyTargetPhotos: number;
+  monthlyAchievementPct: number;
 }
 
 export interface MonthlyMatrixDay {
@@ -196,6 +222,9 @@ export interface MonthlyMatrixRow {
   missedDays: number;
   lateDays: number;
   compliancePct: number;
+  totalPhotos?: number;
+  monthlyTargetPhotos?: number;
+  achievementPct?: number;
   cells: MonthlyMatrixCell[];
 }
 
@@ -217,9 +246,13 @@ export interface DashboardData {
     pendingToday: number;
     lateOrPartialToday: number;
     photosToday: number;
+    targetPhotosToday?: number;
+    dailyPhotoAchievementPct?: number;
     dailyCompliancePct: number;
     monthlyAverageCompliancePct: number;
+    monthlyAverageAchievementPct?: number;
   };
+  shiftBreakdown?: DashboardShiftSummary[];
   charts: {
     dailyCompliance: Array<{
       date: string;
@@ -236,11 +269,20 @@ export interface DashboardData {
       compliancePct: number;
     }>;
     glComparison: Array<{
+      glId?: string;
+      employeeId?: string;
       glName: string;
       areaName: string;
+      shiftId?: string;
+      shiftCode?: string;
+      shiftName?: string;
+      targetPhotos?: number;
       compliancePct: number;
       uploadedDays: number;
       requiredDays: number;
+      totalPhotos?: number;
+      monthlyTargetPhotos?: number;
+      achievementPct?: number;
     }>;
     uploadBreakdown: Array<{
       name: string;
@@ -327,12 +369,17 @@ export interface ComplianceRankingItem {
   glName: string;
   departmentName: string;
   areaName: string;
+  shiftCode?: string;
   shiftName: string;
+  targetPhotos?: number;
   requiredDays: number;
   uploadedDays: number;
   lateDays: number;
   missedDays: number;
   compliancePct: number;
+  totalPhotos?: number;
+  targetTotalPhotos?: number;
+  achievementPct?: number;
   rating: ComplianceRating;
 }
 
@@ -345,8 +392,13 @@ export interface ComplianceAnalyticsData {
   };
   summary: {
     averageCompliance: number;
+    averageAchievement?: number;
+    totalPhotos?: number;
+    totalTargetPhotos?: number;
     highest: ComplianceRankingItem | null;
     lowest: ComplianceRankingItem | null;
+    highestAchievement?: ComplianceRankingItem | null;
+    lowestAchievement?: ComplianceRankingItem | null;
     totalEvaluatedGLs: number;
   };
   rankings: ComplianceRankingItem[];

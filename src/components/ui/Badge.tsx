@@ -101,6 +101,18 @@ export function PhotoTargetCount({
   );
 }
 
+export function getComplianceColorClass(pct: number): string {
+  if (pct >= 95) return "text-emerald-400";
+  if (pct >= 80) return "text-blue-300";
+  return "text-red-400";
+}
+
+export function getAchievementColorClass(pct: number): string {
+  if (pct >= 100) return "text-emerald-400";
+  if (pct >= 80) return "text-amber-300";
+  return "text-red-400";
+}
+
 export function ShiftBadge({
   shiftCode,
   shiftName,

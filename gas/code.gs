@@ -177,8 +177,8 @@ function bumpDataVersion_() {
 
 function getServerCached_(key) {
   try {
-    var fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V8_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V8_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     var raw = CacheService.getScriptCache().get(fullKey);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
@@ -190,8 +190,8 @@ function setServerCached_(key, obj, ttlSec) {
   try {
     var json = JSON.stringify(obj);
     if (!json || json.length > 90000) return;
-    var fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V8_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V8_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     CacheService.getScriptCache().put(fullKey, json, ttlSec || 120);
   } catch (e) {}
 }
@@ -820,6 +820,26 @@ function handleGetDashboardData_(payload, actor) {
   var pendingCount = 0;
   var lateOrPartialCount = 0;
   var requiredTodayCount = 0;
+  var totalTargetPhotosToday = 0;
+
+  var shiftAgg = {};
+  var shiftOrder = [];
+  for (var shIdx = 0; shIdx < shifts.length; shIdx++) {
+    var shDef = shifts[shIdx];
+    if (!shDef.isActive) continue;
+    shiftOrder.push(shDef.shiftId);
+    shiftAgg[shDef.shiftId] = {
+      shiftId: shDef.shiftId,
+      shiftCode: shDef.shiftCode || '-',
+      shiftName: shDef.shiftName || '-',
+      totalGL: 0,
+      requiredGL: 0,
+      uploadedGL: 0,
+      pendingGL: 0,
+      photosToday: 0,
+      targetPhotosToday: 0
+    };
+  }
 
   for (var gIdx = 0; gIdx < visibleGLs.length; gIdx++) {
     var gl = visibleGLs[gIdx];
@@ -828,6 +848,7 @@ function handleGetDashboardData_(payload, actor) {
     var dept = deptMap[gl.departmentId];
     var area = areaMap[gl.areaId];
     var shift = shiftMap[gl.shiftId];
+    var glTargetPhotos = normalizeTargetPhotos_(gl.targetPhotos, 1);
 
     var totalPhotosGL = 0;
     var latestUploadTime = '';
@@ -858,6 +879,37 @@ function handleGetDashboardData_(payload, actor) {
       requiredTodayCount++;
     }
 
+    if (isWorking) {
+      totalTargetPhotosToday += glTargetPhotos;
+    }
+
+    var shKey = gl.shiftId || 'UNASSIGNED';
+    if (!shiftAgg[shKey]) {
+      shiftOrder.push(shKey);
+      shiftAgg[shKey] = {
+        shiftId: shKey,
+        shiftCode: shift ? shift.shiftCode : '-',
+        shiftName: shift ? shift.shiftName : 'Lainnya',
+        totalGL: 0,
+        requiredGL: 0,
+        uploadedGL: 0,
+        pendingGL: 0,
+        photosToday: 0,
+        targetPhotosToday: 0
+      };
+    }
+    var sa = shiftAgg[shKey];
+    sa.totalGL++;
+    sa.photosToday += totalPhotosGL;
+    if (isWorking) {
+      sa.requiredGL++;
+      sa.targetPhotosToday += glTargetPhotos;
+    } else if (uiStatus === 'DONE') {
+      sa.requiredGL++;
+    }
+    if (uiStatus === 'DONE') sa.uploadedGL++;
+    else if (uiStatus === 'PENDING') sa.pendingGL++;
+
     statusRows.push({
       no: gIdx + 1,
       glId: gl.glId,
@@ -866,13 +918,15 @@ function handleGetDashboardData_(payload, actor) {
       glName: gl.fullName,
       departmentName: dept ? dept.name : '-',
       areaName: area ? area.name : '-',
+      shiftId: gl.shiftId,
       shiftName: shift ? shift.shiftName : '-',
       shiftCode: shift ? shift.shiftCode : '-',
-      targetPhotos: normalizeTargetPhotos_(gl.targetPhotos, 1),
+      targetPhotos: glTargetPhotos,
       reportDate: targetDate,
       status: uiStatus,
       indicator: indicator,
       photoCount: totalPhotosGL,
+      dailyAchievementPct: glTargetPhotos > 0 ? round2_((totalPhotosGL / glTargetPhotos) * 100) : 0,
       uploadTime: latestUploadTime ? latestUploadTime.substring(11, 16) : '-',
       uploadedAt: latestUploadTime || '',
       reportId: primaryReportId,
@@ -883,11 +937,66 @@ function handleGetDashboardData_(payload, actor) {
   var dailyCompliancePct = requiredTodayCount > 0
     ? round2_((uploadedCount / requiredTodayCount) * 100)
     : 0;
+  var dailyPhotoAchievementPct = totalTargetPhotosToday > 0
+    ? round2_((totalPhotosOnDate / totalTargetPhotosToday) * 100)
+    : 0;
 
   // Hitung analitik bulan berjalan untuk Monthly Compliance & grafik perbandingan GL
   var currentMonth = targetDate.substring(0, 7);
   var monthStart = currentMonth + '-01';
   var monthAnalytics = computeComplianceRange_(monthStart, targetDate, visibleGLs, reports, schedules, shifts);
+  var monthGlMap = indexBy_(monthAnalytics.glRankings, 'glId');
+
+  // Lengkapi statusRows dengan capaian & kepatuhan bulanan masing-masing GL
+  for (var srIdx = 0; srIdx < statusRows.length; srIdx++) {
+    var sr = statusRows[srIdx];
+    var mInfo = monthGlMap[sr.glId];
+    sr.monthlyUploadedDays = mInfo ? mInfo.uploadedDays : 0;
+    sr.monthlyRequiredDays = mInfo ? mInfo.requiredDays : 0;
+    sr.monthlyCompliancePct = mInfo ? mInfo.compliancePct : 0;
+    sr.monthlyPhotos = mInfo ? mInfo.totalPhotos : 0;
+    sr.monthlyTargetPhotos = mInfo ? mInfo.targetTotalPhotos : 0;
+    sr.monthlyAchievementPct = mInfo ? mInfo.achievementPct : 0;
+  }
+
+  // Ringkasan capaian & kepatuhan per Shift
+  var shiftMonthStats = {};
+  for (var mrIdx = 0; mrIdx < monthAnalytics.glRankings.length; mrIdx++) {
+    var mr = monthAnalytics.glRankings[mrIdx];
+    var mShKey = mr.shiftId || 'UNASSIGNED';
+    if (!shiftMonthStats[mShKey]) {
+      shiftMonthStats[mShKey] = { sumComp: 0, count: 0, photos: 0, targetPhotos: 0 };
+    }
+    shiftMonthStats[mShKey].sumComp += mr.compliancePct;
+    shiftMonthStats[mShKey].count++;
+    shiftMonthStats[mShKey].photos += mr.totalPhotos;
+    shiftMonthStats[mShKey].targetPhotos += mr.targetTotalPhotos;
+  }
+
+  var shiftBreakdown = [];
+  for (var sbIdx = 0; sbIdx < shiftOrder.length; sbIdx++) {
+    var sbKey = shiftOrder[sbIdx];
+    var sb = shiftAgg[sbKey];
+    if (!sb || sb.totalGL === 0) continue;
+    var sm = shiftMonthStats[sbKey] || { sumComp: 0, count: 0, photos: 0, targetPhotos: 0 };
+    shiftBreakdown.push({
+      shiftId: sb.shiftId,
+      shiftCode: sb.shiftCode,
+      shiftName: sb.shiftName,
+      totalGL: sb.totalGL,
+      requiredGL: sb.requiredGL,
+      uploadedGL: sb.uploadedGL,
+      pendingGL: sb.pendingGL,
+      dailyCompliancePct: sb.requiredGL > 0 ? round2_((sb.uploadedGL / sb.requiredGL) * 100) : 0,
+      photosToday: sb.photosToday,
+      targetPhotosToday: sb.targetPhotosToday,
+      dailyAchievementPct: sb.targetPhotosToday > 0 ? round2_((sb.photosToday / sb.targetPhotosToday) * 100) : 0,
+      monthlyCompliancePct: sm.count > 0 ? round2_(sm.sumComp / sm.count) : 0,
+      monthlyPhotos: sm.photos,
+      monthlyTargetPhotos: sm.targetPhotos,
+      monthlyAchievementPct: sm.targetPhotos > 0 ? round2_((sm.photos / sm.targetPhotos) * 100) : 0
+    });
+  }
 
   // Grafik 1 & 4: Tren 14 hari terakhir (Daily Compliance & Daily Upload Trend)
   var dailySeries = computeDailySeries_(targetDate, 14, visibleGLs, reports, schedules, images);
@@ -895,14 +1004,24 @@ function handleGetDashboardData_(payload, actor) {
   // Grafik 2: Monthly Upload Compliance (6 bulan terakhir)
   var monthlySeries = computeMonthlySeries_(targetDate, 6, visibleGLs, reports, schedules, shifts);
 
-  // Grafik 3: Perbandingan kepatuhan masing-masing GL
+  // Grafik 3: Perbandingan capaian & kepatuhan masing-masing GL
   var glComparison = monthAnalytics.glRankings.map(function(g) {
+    var sh = shiftMap[g.shiftId];
     return {
+      glId: g.glId,
+      employeeId: g.employeeId,
       glName: g.glName,
       areaName: areaMap[g.areaId] ? areaMap[g.areaId].name : '-',
+      shiftId: g.shiftId,
+      shiftCode: sh ? sh.shiftCode : '-',
+      shiftName: sh ? sh.shiftName : '-',
+      targetPhotos: g.targetPhotos,
       compliancePct: g.compliancePct,
       uploadedDays: g.uploadedDays,
-      requiredDays: g.requiredDays
+      requiredDays: g.requiredDays,
+      totalPhotos: g.totalPhotos,
+      monthlyTargetPhotos: g.targetTotalPhotos,
+      achievementPct: g.achievementPct
     };
   });
 
@@ -924,9 +1043,13 @@ function handleGetDashboardData_(payload, actor) {
       pendingToday: pendingCount,
       lateOrPartialToday: lateOrPartialCount,
       photosToday: totalPhotosOnDate,
+      targetPhotosToday: totalTargetPhotosToday,
+      dailyPhotoAchievementPct: dailyPhotoAchievementPct,
       dailyCompliancePct: dailyCompliancePct,
-      monthlyAverageCompliancePct: monthAnalytics.averageCompliance
+      monthlyAverageCompliancePct: monthAnalytics.averageCompliance,
+      monthlyAverageAchievementPct: monthAnalytics.averageAchievement
     },
+    shiftBreakdown: shiftBreakdown,
     charts: {
       dailyCompliance: dailySeries,
       monthlyCompliance: monthlySeries,
@@ -1699,6 +1822,7 @@ function handleGetComplianceAnalytics_(payload, actor) {
   var analytics = computeComplianceRange_(startDate, endDate, gls, reports, schedules, shifts);
 
   var rankings = analytics.glRankings.map(function(item, idx) {
+    var sh = shiftMap[item.shiftId];
     return {
       rank: idx + 1,
       glId: item.glId,
@@ -1706,12 +1830,17 @@ function handleGetComplianceAnalytics_(payload, actor) {
       glName: item.glName,
       departmentName: deptMap[item.departmentId] ? deptMap[item.departmentId].name : '-',
       areaName: areaMap[item.areaId] ? areaMap[item.areaId].name : '-',
-      shiftName: shiftMap[item.shiftId] ? shiftMap[item.shiftId].shiftName : '-',
+      shiftCode: sh ? sh.shiftCode : '-',
+      shiftName: sh ? sh.shiftName : '-',
+      targetPhotos: item.targetPhotos,
       requiredDays: item.requiredDays,
       uploadedDays: item.uploadedDays,
       lateDays: item.lateDays,
       missedDays: Math.max(0, item.requiredDays - item.uploadedDays),
       compliancePct: item.compliancePct,
+      totalPhotos: item.totalPhotos,
+      targetTotalPhotos: item.targetTotalPhotos,
+      achievementPct: item.achievementPct,
       rating: item.rating
     };
   });
@@ -1724,13 +1853,26 @@ function handleGetComplianceAnalytics_(payload, actor) {
   var dailyTrend = computeDailySeries_(endDate, 30, gls, reports, schedules, []);
   var monthlyTrend = computeMonthlySeries_(endDate, 6, gls, reports, schedules, shifts);
 
+  var highestAch = null;
+  var lowestAch = null;
+  for (var aIdx = 0; aIdx < rankings.length; aIdx++) {
+    var rItem = rankings[aIdx];
+    if (!highestAch || rItem.achievementPct > highestAch.achievementPct) highestAch = rItem;
+    if (!lowestAch || rItem.achievementPct < lowestAch.achievementPct) lowestAch = rItem;
+  }
+
   var compRes = {
     ok: true,
     period: { startDate: startDate, endDate: endDate, month: monthParam },
     summary: {
       averageCompliance: analytics.averageCompliance,
+      averageAchievement: analytics.averageAchievement,
+      totalPhotos: analytics.totalPhotosPeriod,
+      totalTargetPhotos: analytics.totalTargetPhotosPeriod,
       highest: rankings.length > 0 ? rankings[0] : null,
       lowest: rankings.length > 0 ? rankings[rankings.length - 1] : null,
+      highestAchievement: highestAch,
+      lowestAchievement: lowestAch,
       totalEvaluatedGLs: rankings.length
     },
     rankings: rankings,
@@ -1747,24 +1889,30 @@ function computeComplianceRange_(startDate, endDate, gls, reports, schedules, sh
   var globalWorkMap = buildGlobalWorkdayMap_(schedules);
   var dates = enumerateDates_(startDate, endDate);
 
-  // Kumpulkan tanggal upload per GL (hanya laporan dengan photoCount > 0)
-  var uploadedMap = {}; // glId -> { 'YYYY-MM-DD': { late: bool } }
+  // Kumpulkan tanggal upload & total foto per GL (hanya laporan dengan photoCount > 0)
+  var uploadedMap = {}; // glId -> { 'YYYY-MM-DD': { hasDone, hasLate, photos } }
+  var totalPhotosByGl = {};
   for (var i = 0; i < reports.length; i++) {
     var rep = reports[i];
     if (rep.reportDate >= startDate && rep.reportDate <= endDate && rep.photoCount > 0) {
       if (!uploadedMap[rep.glId]) uploadedMap[rep.glId] = {};
       var cur = uploadedMap[rep.glId][rep.reportDate];
       if (!cur) {
-        uploadedMap[rep.glId][rep.reportDate] = { hasDone: rep.status === 'DONE', hasLate: rep.status === 'LATE' };
+        uploadedMap[rep.glId][rep.reportDate] = { hasDone: rep.status === 'DONE', hasLate: rep.status === 'LATE', photos: rep.photoCount };
       } else {
         if (rep.status === 'DONE') cur.hasDone = true;
         if (rep.status === 'LATE') cur.hasLate = true;
+        cur.photos += rep.photoCount;
       }
+      totalPhotosByGl[rep.glId] = (totalPhotosByGl[rep.glId] || 0) + Number(rep.photoCount || 0);
     }
   }
 
   var glRankings = [];
   var sumPct = 0;
+  var sumAch = 0;
+  var totalPhotosPeriod = 0;
+  var totalTargetPhotosPeriod = 0;
 
   for (var gIdx = 0; gIdx < gls.length; gIdx++) {
     var gl = gls[gIdx];
@@ -1772,6 +1920,7 @@ function computeComplianceRange_(startDate, endDate, gls, reports, schedules, sh
     var upCount = 0;
     var lateCount = 0;
     var glDates = uploadedMap[gl.glId] || {};
+    var glTarget = normalizeTargetPhotos_(gl.targetPhotos, 1);
 
     for (var dIdx = 0; dIdx < dates.length; dIdx++) {
       var dStr = dates[dIdx];
@@ -1787,7 +1936,15 @@ function computeComplianceRange_(startDate, endDate, gls, reports, schedules, sh
     var pct = reqCount > 0 ? round2_((upCount / reqCount) * 100) : 0;
     if (pct > 100) pct = 100;
 
+    var glPhotos = totalPhotosByGl[gl.glId] || 0;
+    var glTargetTotal = glTarget * reqCount;
+    var achPct = glTargetTotal > 0 ? round2_((glPhotos / glTargetTotal) * 100) : 0;
+
     sumPct += pct;
+    sumAch += achPct;
+    totalPhotosPeriod += glPhotos;
+    totalTargetPhotosPeriod += glTargetTotal;
+
     glRankings.push({
       glId: gl.glId,
       employeeId: gl.employeeId,
@@ -1795,21 +1952,33 @@ function computeComplianceRange_(startDate, endDate, gls, reports, schedules, sh
       departmentId: gl.departmentId,
       areaId: gl.areaId,
       shiftId: gl.shiftId,
+      targetPhotos: glTarget,
       requiredDays: reqCount,
       uploadedDays: upCount,
       lateDays: lateCount,
       compliancePct: pct,
+      totalPhotos: glPhotos,
+      targetTotalPhotos: glTargetTotal,
+      achievementPct: achPct,
       rating: complianceRating_(pct)
     });
   }
 
   glRankings.sort(function(a, b) {
     if (b.compliancePct !== a.compliancePct) return b.compliancePct - a.compliancePct;
+    if (b.achievementPct !== a.achievementPct) return b.achievementPct - a.achievementPct;
     return b.uploadedDays - a.uploadedDays;
   });
 
   var avg = glRankings.length > 0 ? round2_(sumPct / glRankings.length) : 0;
-  return { glRankings: glRankings, averageCompliance: avg };
+  var avgAch = glRankings.length > 0 ? round2_(sumAch / glRankings.length) : 0;
+  return {
+    glRankings: glRankings,
+    averageCompliance: avg,
+    averageAchievement: avgAch,
+    totalPhotosPeriod: totalPhotosPeriod,
+    totalTargetPhotosPeriod: totalTargetPhotosPeriod
+  };
 }
 
 function syncComplianceRecords_(periodMonth, rankings) {
@@ -2938,6 +3107,8 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
     var requiredDays = 0;
     var missedDays = 0;
     var lateDays = 0;
+    var totalPhotos = 0;
+    var glTarget = normalizeTargetPhotos_(gl.targetPhotos, 1);
 
     for (var k = 0; k < dates.length; k++) {
       var dt = dates[k];
@@ -2950,6 +3121,7 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
 
       if (info && info.photoCount > 0) {
         pCount = info.photoCount;
+        totalPhotos += pCount;
         uTime = info.latestTime;
         rId = info.primaryReportId;
         sCode = 'D';
@@ -2981,6 +3153,8 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
 
     var pct = requiredDays > 0 ? round2_((uploadedDays / requiredDays) * 100) : 0;
     if (pct > 100) pct = 100;
+    var monthlyTargetPhotos = glTarget * requiredDays;
+    var achPct = monthlyTargetPhotos > 0 ? round2_((totalPhotos / monthlyTargetPhotos) * 100) : 0;
 
     rows.push({
       glId: gl.glId,
@@ -2990,12 +3164,15 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
       shiftCode: shift ? shift.shiftCode : '-',
       shiftName: shift ? shift.shiftName : '-',
       areaName: areaMap[gl.areaId] ? areaMap[gl.areaId].name : '-',
-      targetPhotos: normalizeTargetPhotos_(gl.targetPhotos, 1),
+      targetPhotos: glTarget,
       uploadedDays: uploadedDays,
       requiredDays: requiredDays,
       missedDays: missedDays,
       lateDays: lateDays,
       compliancePct: pct,
+      totalPhotos: totalPhotos,
+      monthlyTargetPhotos: monthlyTargetPhotos,
+      achievementPct: achPct,
       cells: cells
     });
   }

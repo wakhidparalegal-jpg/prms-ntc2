@@ -10,7 +10,7 @@
     glId: ''
   };
 
-  var STORAGE_PREFIX = 'prms_swr_v7_';
+  var STORAGE_PREFIX = 'prms_swr_v8_';
   var IMG_CACHE_NAME = 'prms-img-v2';
   var MAX_IMAGE_BYTES = 1 * 1024 * 1024;
   var STALE_MS = 30000;
@@ -622,6 +622,27 @@
     return n;
   }
 
+  function complianceColorClass(pct) {
+    var v = Number(pct || 0);
+    if (v >= 95) return 'text-emerald-400';
+    if (v >= 80) return 'text-blue-300';
+    return 'text-red-400';
+  }
+
+  function achievementColorClass(pct) {
+    var v = Number(pct || 0);
+    if (v >= 100) return 'text-emerald-400';
+    if (v >= 80) return 'text-amber-300';
+    return 'text-red-400';
+  }
+
+  function miniProgressBarHtml(pct, colorHex) {
+    var w = Math.max(0, Math.min(100, Number(pct || 0)));
+    return '<div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">' +
+      '<div class="h-full rounded-full" style="width:' + w.toFixed(0) + '%;background:' + colorHex + ';"></div>' +
+      '</div>';
+  }
+
   function photoTargetHtml(photoCount, targetPhotos) {
     var count = Number(photoCount || 0);
     var target = normalizeTargetPhotosClient(targetPhotos, 1);
@@ -1052,15 +1073,20 @@
 
     tHtml += '<th class="px-2.5 text-[10px]">Upload</th>' +
       '<th class="px-2.5 text-[10px]">Belum</th>' +
-      '<th class="px-2.5 text-[10px]">Patuh</th></tr></thead><tbody>';
+      '<th class="px-2.5 text-[10px]">Patuh</th>' +
+      '<th class="px-2.5 text-[10px]">Capaian</th></tr></thead><tbody>';
 
     if (!filteredRows.length) {
-      tHtml += '<tr><td colspan="' + (days.length + 4) + '" class="py-8 text-center text-xs text-slate-400">Tidak ada Group Leader yang cocok dengan filter.</td></tr>';
+      tHtml += '<tr><td colspan="' + (days.length + 5) + '" class="py-8 text-center text-xs text-slate-400">Tidak ada Group Leader yang cocok dengan filter.</td></tr>';
     } else {
       for (var i = 0; i < filteredRows.length; i++) {
         var r = filteredRows[i];
-        var pctCls = r.compliancePct >= 95 ? 'text-emerald-400' : (r.compliancePct >= 80 ? 'text-blue-300' : 'text-red-400');
+        var pctCls = complianceColorClass(r.compliancePct);
         var rowTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
+        var rowTotalPhotos = Number(r.totalPhotos || 0);
+        var rowMonthlyTarget = Number(r.monthlyTargetPhotos !== undefined ? r.monthlyTargetPhotos : (rowTarget * Number(r.requiredDays || 0)));
+        var rowAchPct = Number(r.achievementPct !== undefined ? r.achievementPct : (rowMonthlyTarget > 0 ? (rowTotalPhotos / rowMonthlyTarget) * 100 : 0));
+        var achCls = achievementColorClass(rowAchPct);
         tHtml += '<tr>' +
           '<td class="matrix-sticky-col">' +
           '<div class="truncate font-semibold text-white text-xs" title="' + esc(r.glName) + '">' + esc(r.glName) + '</div>' +
@@ -1102,8 +1128,21 @@
         tHtml += '<td class="whitespace-nowrap px-2 font-semibold text-emerald-400">' + r.uploadedDays + '/' + r.requiredDays + '</td>' +
           '<td class="whitespace-nowrap px-2 font-bold ' + (r.missedDays > 0 ? 'text-red-400' : 'text-slate-500') + '">' + r.missedDays + '</td>' +
           '<td class="whitespace-nowrap px-2 font-display font-bold ' + pctCls + '">' + Number(r.compliancePct).toFixed(0) + '%</td>' +
+          '<td class="whitespace-nowrap px-2">' +
+          '<div class="font-display font-bold ' + achCls + '">' + rowAchPct.toFixed(0) + '%</div>' +
+          '<div class="text-[10px] text-slate-400">' + rowTotalPhotos + '/' + rowMonthlyTarget + '</div>' +
+          '</td>' +
           '</tr>';
       }
+    }
+
+    var sumPhotosAll = 0;
+    var sumTargetAll = 0;
+    for (var sIdx = 0; sIdx < filteredRows.length; sIdx++) {
+      var sRow = filteredRows[sIdx];
+      var sRowTarget = normalizeTargetPhotosClient(sRow.targetPhotos, 1);
+      sumPhotosAll += Number(sRow.totalPhotos || 0);
+      sumTargetAll += Number(sRow.monthlyTargetPhotos !== undefined ? sRow.monthlyTargetPhotos : (sRowTarget * Number(sRow.requiredDays || 0)));
     }
 
     tHtml += '</tbody><tfoot><tr><td class="matrix-sticky-col text-slate-300">Total Upload Harian</td>';
@@ -1130,7 +1169,7 @@
         tHtml += '<td class="' + (allOk ? 'text-emerald-400' : 'text-red-400') + '">' + colUploaded + '/' + colRequired + '</td>';
       }
     }
-    tHtml += '<td colspan="3" class="px-2 text-right text-slate-400">Bulan ' + esc(matrix.month) + '</td></tr></tfoot></table>';
+    tHtml += '<td colspan="4" class="px-2 text-right text-slate-300">Foto: <span class="font-semibold text-white">' + sumPhotosAll + '/' + sumTargetAll + '</span> &bull; ' + esc(matrix.month) + '</td></tr></tfoot></table>';
 
     return { summaryHtml: summaryHtml, tableHtml: tHtml };
   }
@@ -1160,6 +1199,13 @@
       obj['Hari Wajib'] = r.requiredDays;
       obj['Belum Upload'] = r.missedDays;
       obj['Kepatuhan (%)'] = r.compliancePct;
+      var rTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
+      var rTotalPhotos = Number(r.totalPhotos || 0);
+      var rMonthlyTarget = Number(r.monthlyTargetPhotos !== undefined ? r.monthlyTargetPhotos : (rTarget * Number(r.requiredDays || 0)));
+      var rAch = Number(r.achievementPct !== undefined ? r.achievementPct : (rMonthlyTarget > 0 ? (rTotalPhotos / rMonthlyTarget) * 100 : 0));
+      obj['Total Foto'] = rTotalPhotos;
+      obj['Target Foto Bulan Ini'] = rMonthlyTarget;
+      obj['Capaian (%)'] = Number(rAch.toFixed(2));
       return obj;
     });
     exportExcel('PRMS_Kepatuhan_Upload_' + matrix.month, 'Matriks ' + matrix.month, exportRows);
@@ -1176,13 +1222,17 @@
       STATE.dashMatrix.month = data.targetDate.substring(0, 7);
     }
 
+    var targetToday = Number(s.targetPhotosToday || 0);
+    var achTodayPct = Number(s.dailyPhotoAchievementPct || 0);
+    var avgAchMonthPct = Number(s.monthlyAverageAchievementPct || 0);
+
     var cards = [
       { label: 'Total Group Leader', val: s.totalGroupLeaders, sub: 'GL aktif terjadwal', cls: 'text-blue-400' },
       { label: 'Sudah Upload Hari Ini', val: s.uploadedToday, sub: 'Status Hijau (Selesai)', cls: 'text-emerald-400' },
       { label: 'Belum Upload Hari Ini', val: s.pendingToday, sub: 'Status Silang Merah', cls: 'text-red-400' },
-      { label: 'Total Foto Hari Ini', val: s.photosToday, sub: 'Tersimpan di Data Base', cls: 'text-cyan-400' },
+      { label: 'Total Foto Hari Ini', val: s.photosToday, sub: targetToday > 0 ? ('Target ' + targetToday + ' foto • Capaian ' + achTodayPct.toFixed(0) + '%') : 'Tersimpan di Data Base', cls: 'text-cyan-400' },
       { label: 'Compliance Hari Ini', val: s.dailyCompliancePct + '%', sub: 'Tanggal ' + data.targetDate, cls: 'text-emerald-400' },
-      { label: 'Rata-Rata Bulanan', val: s.monthlyAverageCompliancePct + '%', sub: 'Berbasis hari kerja', cls: 'text-blue-400' }
+      { label: 'Rata-Rata Bulanan', val: s.monthlyAverageCompliancePct + '%', sub: 'Kepatuhan • Capaian ' + avgAchMonthPct.toFixed(0) + '%', cls: 'text-blue-400' }
     ];
 
     var html = '<div class="space-y-6">';
@@ -1205,6 +1255,34 @@
     });
     html += '</div>';
 
+    // Ringkasan Capaian & Kepatuhan per Shift
+    var shiftList = data.shiftBreakdown || [];
+    if (shiftList.length > 0) {
+      html += '<div class="grid grid-cols-1 gap-4 md:grid-cols-2">';
+      shiftList.forEach(function(sb) {
+        var compCls = complianceColorClass(sb.dailyCompliancePct);
+        var achCls = achievementColorClass(sb.dailyAchievementPct);
+        html += '<div class="mes-card p-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#1e2d4a] pb-2.5">' +
+          '<div class="flex items-center gap-2">' + shiftBadgeHtml({ shiftCode: sb.shiftCode, shiftName: sb.shiftName }) +
+          '<span class="text-xs text-slate-300">' + sb.uploadedGL + '/' + sb.requiredGL + ' GL upload</span></div>' +
+          '<span class="text-[11px] text-slate-400">Total ' + sb.totalGL + ' GL &bull; Belum: <strong class="' + (sb.pendingGL > 0 ? 'text-red-400' : 'text-emerald-400') + '">' + sb.pendingGL + '</strong></span>' +
+          '</div>' +
+          '<div class="mt-3 grid grid-cols-2 gap-3">' +
+          '<div class="rounded-lg border border-[#1e2d4a] bg-[#0b1120]/70 p-2.5">' +
+          '<div class="flex items-center justify-between text-[11px] text-slate-400"><span>Kepatuhan Hari Ini</span><span class="font-display font-bold ' + compCls + '">' + Number(sb.dailyCompliancePct).toFixed(0) + '%</span></div>' +
+          miniProgressBarHtml(sb.dailyCompliancePct, '#3b82f6') +
+          '<p class="mt-1.5 text-[10px] text-slate-400">Bulan ini: <strong class="text-slate-200">' + Number(sb.monthlyCompliancePct).toFixed(1) + '%</strong></p>' +
+          '</div>' +
+          '<div class="rounded-lg border border-[#1e2d4a] bg-[#0b1120]/70 p-2.5">' +
+          '<div class="flex items-center justify-between text-[11px] text-slate-400"><span>Capaian Foto</span><span class="font-display font-bold ' + achCls + '">' + Number(sb.dailyAchievementPct).toFixed(0) + '%</span></div>' +
+          miniProgressBarHtml(sb.dailyAchievementPct, '#10b981') +
+          '<p class="mt-1.5 text-[10px] text-slate-400">Hari ini: <strong class="text-slate-200">' + sb.photosToday + '/' + sb.targetPhotosToday + '</strong> &bull; Bln: <strong class="text-slate-200">' + sb.monthlyPhotos + '/' + sb.monthlyTargetPhotos + '</strong> (' + Number(sb.monthlyAchievementPct).toFixed(0) + '%)</p>' +
+          '</div></div></div>';
+      });
+      html += '</div>';
+    }
+
     // Charts Row 1
     html += '<div class="grid grid-cols-1 gap-5 lg:grid-cols-2">';
     html += '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Daily Upload Compliance (14 Hari)</h3><div class="mt-4 h-64"><canvas id="chart-daily-comp"></canvas></div></div>';
@@ -1216,6 +1294,18 @@
     html += '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Tren Upload Laporan &amp; Foto Harian</h3><div class="mt-4 h-64"><canvas id="chart-daily-trend"></canvas></div></div>';
     html += '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">GL Sudah vs Belum Upload</h3><div class="mt-4 h-64"><canvas id="chart-pie-ratio"></canvas></div></div>';
     html += '</div>';
+
+    // Chart 5: Perbandingan Capaian & Kepatuhan Masing-Masing GL (Bulan Berjalan)
+    var glCompList = (data.charts && data.charts.glComparison) ? data.charts.glComparison : [];
+    var glChartHeight = Math.max(260, glCompList.length * 36);
+    html += '<div class="mes-card p-5">' +
+      '<div class="flex flex-wrap items-start justify-between gap-2">' +
+      '<div>' +
+      '<h3 class="font-display text-base font-semibold text-white">Perbandingan Capaian &amp; Kepatuhan Masing-Masing Group Leader</h3>' +
+      '<p class="mt-0.5 text-xs text-slate-400">Biru = Kepatuhan hari kerja wajib (%) &bull; Hijau = Capaian jumlah foto terhadap target bulanan (%)</p>' +
+      '</div></div>' +
+      '<div class="mt-4 overflow-y-auto pr-1" style="max-height:460px;"><div style="height:' + glChartHeight + 'px;"><canvas id="chart-gl-comp"></canvas></div></div>' +
+      '</div>';
 
     // Full-Width Matriks Kepatuhan Upload Gambar per Tanggal (1 Bulan)
     var mxRendered = buildDashboardMatrixContent(mxData, data.targetDate);
@@ -1257,23 +1347,39 @@
     html += '</div>';
 
     // Status Table
-    html += '<div class="mes-card p-5"><div class="mb-4"><h3 class="font-display text-base font-semibold text-white">Status Monitoring Group Leader</h3>' +
-      '<p class="text-xs text-slate-400">Hijau = Sudah Upload &bull; Silang Merah = Belum Upload</p></div>';
+    html += '<div class="mes-card p-5"><div class="mb-4"><h3 class="font-display text-base font-semibold text-white">Status Monitoring, Capaian &amp; Kepatuhan Group Leader</h3>' +
+      '<p class="text-xs text-slate-400">Hijau = Sudah Upload &bull; Silang Merah = Belum Upload &bull; Capaian = Realisasi Foto vs Target &bull; Kepatuhan = Disiplin Hari Kerja</p></div>';
     html += '<div class="mes-table-wrap"><table class="mes-table"><thead><tr>' +
-      '<th>No.</th><th>Group Leader</th><th>Department / Area</th><th>Tanggal</th><th>Upload Status</th><th>Foto / Target</th><th>Upload Time</th><th class="text-right">Action</th>' +
+      '<th>No.</th><th>Group Leader</th><th>Department / Area</th><th>Tanggal</th><th>Upload Status</th><th>Capaian Hari Ini</th><th>Kepatuhan Bulan Ini</th><th>Upload Time</th><th class="text-right">Action</th>' +
       '</tr></thead><tbody>';
 
     if (!data.statusRows.length) {
-      html += '<tr><td colspan="8" class="py-8 text-center text-slate-400">Belum ada Group Leader aktif.</td></tr>';
+      html += '<tr><td colspan="9" class="py-8 text-center text-slate-400">Belum ada Group Leader aktif.</td></tr>';
     } else {
       data.statusRows.forEach(function(r) {
+        var rTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
+        var rDailyAch = Number(r.dailyAchievementPct !== undefined ? r.dailyAchievementPct : (rTarget > 0 ? (Number(r.photoCount || 0) / rTarget) * 100 : 0));
+        var rDailyCls = r.status === 'OFF' && Number(r.photoCount || 0) === 0 ? 'text-slate-400' : achievementColorClass(rDailyAch);
+        var rDailySub = r.status === 'OFF' && Number(r.photoCount || 0) === 0 ? 'Jadwal Off' : (rDailyAch.toFixed(0) + '% dari target');
+        var rCompPct = Number(r.monthlyCompliancePct || 0);
+        var rCompCls = complianceColorClass(rCompPct);
+        var rUpDays = Number(r.monthlyUploadedDays || 0);
+        var rReqDays = Number(r.monthlyRequiredDays || 0);
+
         html += '<tr>' +
           '<td class="text-slate-400">' + r.no + '</td>' +
           '<td><div class="font-semibold text-white">' + esc(r.glName) + '</div><div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400"><span>' + esc(normalizeNikClient(r.employeeId)) + '</span>' + shiftBadgeHtml({ shiftCode: r.shiftCode, shiftName: r.shiftName }) + '</div></td>' +
           '<td><div>' + esc(r.departmentName) + '</div><div class="text-[11px] text-slate-400">' + esc(r.areaName) + '</div></td>' +
           '<td class="whitespace-nowrap">' + esc(r.reportDate) + '</td>' +
           '<td>' + statusBadgeHtml(r.status) + '</td>' +
-          '<td>' + photoTargetHtml(r.photoCount, r.targetPhotos) + '</td>' +
+          '<td>' + photoTargetHtml(r.photoCount, r.targetPhotos) +
+          '<div class="mt-0.5 text-[10px] font-semibold ' + rDailyCls + '">' + rDailySub + '</div>' +
+          (r.status === 'OFF' && Number(r.photoCount || 0) === 0 ? '' : miniProgressBarHtml(rDailyAch, '#10b981')) +
+          '</td>' +
+          '<td class="whitespace-nowrap">' +
+          '<div class="font-display text-sm font-bold ' + rCompCls + '">' + rCompPct.toFixed(0) + '%</div>' +
+          '<div class="text-[10px] text-slate-400">' + rUpDays + '/' + rReqDays + ' hari wajib</div>' +
+          '</td>' +
           '<td class="whitespace-nowrap">' + esc(r.uploadTime) + '</td>' +
           '<td class="text-right">' + (r.reportId ? '<button type="button" data-action="view-report" data-id="' + esc(r.reportId) + '" class="mes-btn mes-btn-secondary py-1 px-2.5 text-xs text-blue-300 border-blue-500/40">View Detail</button>' : '-') + '</td>' +
           '</tr>';
@@ -1378,6 +1484,56 @@
     });
 
     STATE.charts.push(c1, c2, c4, c5);
+
+    var glCompCanvas = document.getElementById('chart-gl-comp');
+    var glList = charts.glComparison || [];
+    if (glCompCanvas && glList.length > 0) {
+      var cGl = new Chart(glCompCanvas, {
+        type: 'bar',
+        data: {
+          labels: glList.map(function(x) { return x.glName; }),
+          datasets: [
+            {
+              label: 'Kepatuhan (%)',
+              data: glList.map(function(x) { return Number(x.compliancePct || 0); }),
+              backgroundColor: '#2563eb',
+              borderRadius: 4
+            },
+            {
+              label: 'Capaian Foto (%)',
+              data: glList.map(function(x) { return Number(x.achievementPct || 0); }),
+              backgroundColor: '#10b981',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { min: 0, suggestedMax: 100 }
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                afterBody: function(items) {
+                  if (!items || !items.length) return '';
+                  var row = glList[items[0].dataIndex];
+                  if (!row) return '';
+                  return [
+                    'Shift: ' + (row.shiftName || '-'),
+                    'Hari Upload: ' + row.uploadedDays + '/' + row.requiredDays + ' hari',
+                    'Foto Masuk: ' + Number(row.totalPhotos || 0) + '/' + Number(row.monthlyTargetPhotos || 0) + ' foto'
+                  ];
+                }
+              }
+            }
+          }
+        }
+      });
+      STATE.charts.push(cGl);
+    }
   }
 
   // ============================================================================
@@ -2368,24 +2524,41 @@
         STATE.master.areas.map(function(a) { return '<option value="' + esc(a.areaId) + '"' + (cs.areaId === a.areaId ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></div>' : '') +
       '</div><div class="flex gap-2"><button id="comp-xlsx" type="button" class="mes-btn mes-btn-emerald py-1.5 text-xs">Excel</button><button id="comp-pdf" type="button" class="mes-btn mes-btn-primary py-1.5 text-xs">PDF</button></div></div>';
 
-    html += '<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">' +
-      '<div class="mes-card p-4"><p class="text-xs text-slate-400">Average Compliance</p><p class="mt-2 font-display text-2xl font-bold text-white">' + data.summary.averageCompliance + '%</p><p class="mt-1 text-[11px] text-slate-400">' + esc(data.period.startDate) + ' s/d ' + esc(data.period.endDate) + '</p></div>' +
-      '<div class="mes-card p-4"><p class="text-xs text-slate-400">Highest Compliance</p><p class="mt-2 font-display text-2xl font-bold text-emerald-400">' + (data.summary.highest ? data.summary.highest.compliancePct + '%' : '-') + '</p><p class="mt-1 text-[11px] text-slate-300">' + esc(data.summary.highest ? data.summary.highest.glName : '-') + '</p></div>' +
-      '<div class="mes-card p-4"><p class="text-xs text-slate-400">Lowest Compliance</p><p class="mt-2 font-display text-2xl font-bold text-red-400">' + (data.summary.lowest ? data.summary.lowest.compliancePct + '%' : '-') + '</p><p class="mt-1 text-[11px] text-slate-300">' + esc(data.summary.lowest ? data.summary.lowest.glName : '-') + '</p></div>' +
-      '<div class="mes-card p-4"><p class="text-xs text-slate-400">GL Dievaluasi</p><p class="mt-2 font-display text-2xl font-bold text-white">' + data.summary.totalEvaluatedGLs + '</p><p class="mt-1 text-[11px] text-slate-400">(Hari Upload / Hari Wajib) &times; 100%</p></div></div>';
+    var sum = data.summary || {};
+    var avgAch = Number(sum.averageAchievement || 0);
+    var totPhotos = Number(sum.totalPhotos || 0);
+    var totTarget = Number(sum.totalTargetPhotos || 0);
+    var highAch = sum.highestAchievement || null;
 
+    html += '<div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">' +
+      '<div class="mes-card p-4"><p class="text-[11px] uppercase tracking-wide text-slate-400">Rata-Rata Kepatuhan</p><p class="mt-2 font-display text-2xl font-bold text-blue-400">' + Number(sum.averageCompliance || 0).toFixed(2) + '%</p><p class="mt-1 truncate text-[11px] text-slate-400">' + esc(data.period.startDate) + ' s/d ' + esc(data.period.endDate) + '</p></div>' +
+      '<div class="mes-card p-4"><p class="text-[11px] uppercase tracking-wide text-slate-400">Rata-Rata Capaian Foto</p><p class="mt-2 font-display text-2xl font-bold text-emerald-400">' + avgAch.toFixed(2) + '%</p><p class="mt-1 truncate text-[11px] text-slate-400">' + totPhotos + ' / ' + totTarget + ' foto</p></div>' +
+      '<div class="mes-card p-4"><p class="text-[11px] uppercase tracking-wide text-slate-400">Kepatuhan Tertinggi</p><p class="mt-2 font-display text-2xl font-bold text-emerald-400">' + (sum.highest ? sum.highest.compliancePct + '%' : '-') + '</p><p class="mt-1 truncate text-[11px] text-slate-300">' + esc(sum.highest ? sum.highest.glName : '-') + '</p></div>' +
+      '<div class="mes-card p-4"><p class="text-[11px] uppercase tracking-wide text-slate-400">Capaian Tertinggi</p><p class="mt-2 font-display text-2xl font-bold text-cyan-400">' + (highAch ? Number(highAch.achievementPct || 0).toFixed(1) + '%' : '-') + '</p><p class="mt-1 truncate text-[11px] text-slate-300">' + esc(highAch ? highAch.glName : '-') + '</p></div>' +
+      '<div class="mes-card p-4"><p class="text-[11px] uppercase tracking-wide text-slate-400">Kepatuhan Terendah</p><p class="mt-2 font-display text-2xl font-bold text-red-400">' + (sum.lowest ? sum.lowest.compliancePct + '%' : '-') + '</p><p class="mt-1 truncate text-[11px] text-slate-300">' + esc(sum.lowest ? sum.lowest.glName : '-') + '</p></div>' +
+      '<div class="mes-card p-4"><p class="text-[11px] uppercase tracking-wide text-slate-400">GL Dievaluasi</p><p class="mt-2 font-display text-2xl font-bold text-white">' + (sum.totalEvaluatedGLs || 0) + '</p><p class="mt-1 truncate text-[11px] text-slate-400">Kepatuhan &amp; Capaian</p></div></div>';
+
+    var compBarH = Math.max(250, data.rankings.length * 34);
     html += '<div class="grid grid-cols-1 gap-5 lg:grid-cols-2">' +
-      '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Grafik Batang Compliance per GL</h3><div class="mt-4 h-64"><canvas id="chart-comp-bar"></canvas></div></div>' +
+      '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Kepatuhan vs Capaian Foto per Group Leader</h3><p class="mt-0.5 text-xs text-slate-400">Biru = Kepatuhan (%) &bull; Hijau = Capaian Foto (%)</p><div class="mt-4 overflow-y-auto pr-1" style="max-height:360px;"><div style="height:' + compBarH + 'px;"><canvas id="chart-comp-bar"></canvas></div></div></div>' +
       '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Daily Compliance Trend (30 Hari)</h3><div class="mt-4 h-64"><canvas id="chart-comp-line"></canvas></div></div></div>';
 
-    html += '<div class="mes-card p-5"><h3 class="mb-3 font-display text-base font-semibold text-white">Ranking Compliance Group Leader</h3>' +
-      '<div class="mes-table-wrap"><table class="mes-table"><thead><tr><th>Rank</th><th>Group Leader</th><th>Area / Shift</th><th>Wajib</th><th>Upload</th><th>Belum Upload</th><th>Compliance</th><th>Indikator</th></tr></thead><tbody>';
+    html += '<div class="mes-card p-5"><h3 class="mb-3 font-display text-base font-semibold text-white">Ranking Kepatuhan &amp; Capaian Group Leader</h3>' +
+      '<div class="mes-table-wrap"><table class="mes-table"><thead><tr><th>Rank</th><th>Group Leader</th><th>Area / Shift</th><th>Wajib</th><th>Upload</th><th>Belum</th><th>Kepatuhan</th><th>Capaian Foto</th><th>Indikator</th></tr></thead><tbody>';
     data.rankings.forEach(function(r) {
+      var rTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
+      var rPhotos = Number(r.totalPhotos || 0);
+      var rTargetTot = Number(r.targetTotalPhotos !== undefined ? r.targetTotalPhotos : (rTarget * Number(r.requiredDays || 0)));
+      var rAch = Number(r.achievementPct || 0);
+      var achCls = achievementColorClass(rAch);
+      var compCls = complianceColorClass(r.compliancePct);
       html += '<tr><td class="font-bold text-blue-400">#' + r.rank + '</td>' +
-        '<td><div class="font-semibold text-white">' + esc(r.glName) + '</div><div class="text-[11px] text-slate-400">' + esc(normalizeNikClient(r.employeeId)) + '</div></td>' +
-        '<td><div>' + esc(r.areaName) + '</div><div class="mt-0.5">' + shiftBadgeHtml(r.shiftName) + '</div></td>' +
+        '<td><div class="font-semibold text-white">' + esc(r.glName) + '</div><div class="text-[11px] text-slate-400">' + esc(normalizeNikClient(r.employeeId)) + ' &bull; Target ' + rTarget + '/hr</div></td>' +
+        '<td><div>' + esc(r.areaName) + '</div><div class="mt-0.5">' + shiftBadgeHtml({ shiftCode: r.shiftCode, shiftName: r.shiftName }) + '</div></td>' +
         '<td>' + r.requiredDays + ' hari</td><td class="font-semibold text-emerald-400">' + r.uploadedDays + ' hari</td><td class="font-semibold ' + (r.missedDays > 0 ? 'text-red-400' : 'text-slate-400') + '">' + r.missedDays + ' hari</td>' +
-        '<td class="font-display font-bold text-white">' + Number(r.compliancePct).toFixed(2) + '%</td><td>' + ratingBadgeHtml(r.rating) + '</td></tr>';
+        '<td class="font-display font-bold ' + compCls + '">' + Number(r.compliancePct).toFixed(2) + '%</td>' +
+        '<td class="whitespace-nowrap"><div class="font-display font-bold ' + achCls + '">' + rAch.toFixed(1) + '%</div><div class="text-[10px] text-slate-400">' + rPhotos + '/' + rTargetTot + ' foto</div></td>' +
+        '<td>' + ratingBadgeHtml(r.rating) + '</td></tr>';
     });
     html += '</tbody></table></div></div></div>';
 
@@ -2398,20 +2571,47 @@
     }
     document.getElementById('comp-xlsx').onclick = function() {
       exportExcel('PRMS_Compliance_' + cs.month, 'Compliance', data.rankings.map(function(r) {
-        return { Rank: r.rank, GL: r.glName, Area: r.areaName, Wajib: r.requiredDays, Upload: r.uploadedDays, 'Belum Upload': r.missedDays, 'Compliance %': r.compliancePct, Indikator: r.rating };
+        return {
+          Rank: r.rank,
+          GL: r.glName,
+          Shift: r.shiftName,
+          Area: r.areaName,
+          'Target/Hari': normalizeTargetPhotosClient(r.targetPhotos, 1),
+          Wajib: r.requiredDays,
+          Upload: r.uploadedDays,
+          'Belum Upload': r.missedDays,
+          'Kepatuhan (%)': r.compliancePct,
+          'Total Foto': Number(r.totalPhotos || 0),
+          'Target Foto Periode': Number(r.targetTotalPhotos || 0),
+          'Capaian (%)': Number(r.achievementPct || 0),
+          Indikator: r.rating
+        };
       }));
     };
     document.getElementById('comp-pdf').onclick = function() {
-      exportPdf('PRMS_Compliance_' + cs.month, 'Compliance Analytics ' + cs.month, ['Rank', 'GL', 'Area', 'Wajib', 'Upload', 'Belum Upload', 'Compliance %', 'Indikator'],
-        data.rankings.map(function(r) { return [r.rank, r.glName, r.areaName, r.requiredDays, r.uploadedDays, r.missedDays, r.compliancePct + '%', r.rating]; })
+      exportPdf('PRMS_Compliance_' + cs.month, 'Compliance & Achievement ' + cs.month, ['Rank', 'GL', 'Area', 'Wajib', 'Upload', 'Belum', 'Kepatuhan %', 'Foto/Target', 'Capaian %', 'Indikator'],
+        data.rankings.map(function(r) {
+          return [r.rank, r.glName, r.areaName, r.requiredDays, r.uploadedDays, r.missedDays, r.compliancePct + '%', Number(r.totalPhotos || 0) + '/' + Number(r.targetTotalPhotos || 0), Number(r.achievementPct || 0).toFixed(1) + '%', r.rating];
+        })
       );
     };
 
     if (typeof Chart !== 'undefined') {
       var bChart = new Chart(document.getElementById('chart-comp-bar'), {
         type: 'bar',
-        data: { labels: data.rankings.map(function(r) { return r.glName; }), datasets: [{ label: 'Compliance (%)', data: data.rankings.map(function(r) { return r.compliancePct; }), backgroundColor: '#2563eb', borderRadius: 5 }] },
-        options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
+        data: {
+          labels: data.rankings.map(function(r) { return r.glName; }),
+          datasets: [
+            { label: 'Kepatuhan (%)', data: data.rankings.map(function(r) { return r.compliancePct; }), backgroundColor: '#2563eb', borderRadius: 4 },
+            { label: 'Capaian Foto (%)', data: data.rankings.map(function(r) { return Number(r.achievementPct || 0); }), backgroundColor: '#10b981', borderRadius: 4 }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { x: { min: 0, suggestedMax: 100 } }
+        }
       });
       var lChart = new Chart(document.getElementById('chart-comp-line'), {
         type: 'line',
