@@ -11,7 +11,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
-import { ShiftBadge, normalizeNikClient } from "@/components/ui/Badge";
+import {
+  ShiftBadge,
+  normalizeNikClient,
+  normalizeTargetPhotosClient,
+} from "@/components/ui/Badge";
 import { gasFetch, invalidateCache } from "@/lib/client-cache";
 import { useToast } from "@/components/ui/ToastProvider";
 import type { GroupLeader, MasterDataResponse, Shift } from "@/types/prms";
@@ -47,6 +51,7 @@ export function GroupLeaderModule({
   );
   const [areaId, setAreaId] = useState(masterData.areas[0]?.areaId || "");
   const [shiftId, setShiftId] = useState(masterData.shifts[0]?.shiftId || "");
+  const [targetPhotos, setTargetPhotos] = useState("1");
   const [email, setEmail] = useState("");
   const [reqDays, setReqDays] = useState<string[]>([
     "MON",
@@ -94,6 +99,7 @@ export function GroupLeaderModule({
     setDepartmentId(masterData.departments[0]?.departmentId || "");
     setAreaId(masterData.areas[0]?.areaId || "");
     setShiftId(masterData.shifts[0]?.shiftId || "");
+    setTargetPhotos("1");
     setEmail("");
     setReqDays(["MON", "TUE", "WED", "THU", "FRI"]);
     setIsActive(true);
@@ -107,6 +113,7 @@ export function GroupLeaderModule({
     setDepartmentId(gl.departmentId);
     setAreaId(gl.areaId);
     setShiftId(gl.shiftId);
+    setTargetPhotos(String(normalizeTargetPhotosClient(gl.targetPhotos, 1)));
     setEmail(gl.email);
     setReqDays(
       gl.requiredDays
@@ -142,6 +149,7 @@ export function GroupLeaderModule({
           departmentId,
           areaId,
           shiftId,
+          targetPhotos: normalizeTargetPhotosClient(targetPhotos, 1),
           email: email.trim(),
           requiredDays: reqDays.join(","),
           isActive,
@@ -266,6 +274,7 @@ export function GroupLeaderModule({
                 <th>Nama Group Leader</th>
                 <th>Department / Area</th>
                 <th>Shift</th>
+                <th>Target Foto</th>
                 <th>Hari Wajib</th>
                 <th>Status</th>
                 <th className="text-right">Aksi</th>
@@ -274,7 +283,7 @@ export function GroupLeaderModule({
             <tbody>
               {filteredGLs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
                     Tidak ada data Group Leader.
                   </td>
                 </tr>
@@ -304,6 +313,11 @@ export function GroupLeaderModule({
                         shiftCode={shiftMap[gl.shiftId]?.shiftCode}
                         shiftName={shiftMap[gl.shiftId]?.shiftName}
                       />
+                    </td>
+                    <td>
+                      <span className="inline-flex whitespace-nowrap rounded-full border border-blue-500/40 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-blue-300">
+                        {normalizeTargetPhotosClient(gl.targetPhotos, 1)} Foto/Hari
+                      </span>
                     </td>
                     <td className="max-w-[160px] text-[11px] text-slate-300">
                       {gl.requiredDays}
@@ -444,6 +458,20 @@ export function GroupLeaderModule({
               </select>
             </div>
             <div>
+              <label className="mb-1 block text-xs text-slate-300">
+                Target Foto per Hari *
+              </label>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={targetPhotos}
+                onChange={(e) => setTargetPhotos(e.target.value)}
+                className="mes-input"
+                required
+              />
+            </div>
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-xs text-slate-300">
                 Email / Catatan (Opsional)
               </label>

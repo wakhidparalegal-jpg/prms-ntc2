@@ -13,7 +13,11 @@ import {
   Upload,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
-import { ShiftBadge, normalizeNikClient } from "@/components/ui/Badge";
+import {
+  ShiftBadge,
+  normalizeNikClient,
+  normalizeTargetPhotosClient,
+} from "@/components/ui/Badge";
 import { gasFetch, invalidateCache } from "@/lib/client-cache";
 import { exportToExcel } from "@/lib/export-utils";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -25,6 +29,9 @@ interface ExcelPreviewRow {
   fullName: string;
   rawShift: string;
   shiftObj: Shift | null;
+  rawTarget: string;
+  hasExplicitTarget: boolean;
+  targetPhotos: number | null;
   action: "TAMBAH" | "UBAH" | "SAMA" | "ERROR";
   note: string;
 }
@@ -91,6 +98,7 @@ export function SettingsGroupLeaderPanel({
   const [formNik, setFormNik] = useState("");
   const [formName, setFormName] = useState("");
   const [formShiftId, setFormShiftId] = useState("");
+  const [formTargetPhotos, setFormTargetPhotos] = useState("1");
   const [savingForm, setSavingForm] = useState(false);
 
   const activeShifts = useMemo(
@@ -146,7 +154,7 @@ export function SettingsGroupLeaderPanel({
   }, [allGLs, shiftFilter, search]);
 
   const handleDownloadTemplate = () => {
-    const rowsToExport: Record<string, string>[] =
+    const rowsToExport: Record<string, string | number>[] =
       allGLs.length > 0
         ? allGLs.map((g) => {
             const s = shiftMap[g.shiftId];
@@ -157,11 +165,17 @@ export function SettingsGroupLeaderPanel({
               NIK: normalizeNikClient(g.employeeId),
               NAMA: g.fullName,
               SHIFT: sVal,
+              "TARGET FOTO": normalizeTargetPhotosClient(g.targetPhotos, 1),
             };
           })
         : [
-            { NIK: "00544", NAMA: "Sutrisno", SHIFT: "RED" },
-            { NIK: "04536", NAMA: "M. Hendrawan", SHIFT: "BLUE" },
+            { NIK: "00544", NAMA: "Sutrisno", SHIFT: "RED", "TARGET FOTO": 3 },
+            {
+              NIK: "04536",
+              NAMA: "M. Hendrawan",
+              SHIFT: "BLUE",
+              "TARGET FOTO": 3,
+            },
           ];
     exportToExcel(
       "Master_Group_Leader_NIK_NAMA_SHIFT",
@@ -240,8 +254,18 @@ export function SettingsGroupLeaderPanel({
             normMap.SHIFTNAME ??
             ""
         ).trim();
+        const rawTargetVal =
+          normMap.TARGETFOTO ??
+          normMap.TARGETPHOTOS ??
+          normMap.TARGET ??
+          normMap.JMLFOTO ??
+          normMap.JUMLAHFOTO ??
+          "";
+        const rawTarget = String(rawTargetVal).trim();
+        const hasExplicitTarget = rawTarget !== "";
+        const parsedTarget = hasExplicitTarget ? parseInt(rawTarget, 10) : null;
 
-        if (!nik && !fullName && !rawShift) return;
+        if (!nik && !fullName && !rawShift && !rawTarget) return;
 
         const shiftObj = resolveClientShift(rawShift, activeShifts);
         const rowNum = idx + 2;
@@ -257,6 +281,12 @@ export function SettingsGroupLeaderPanel({
         } else if (!shiftObj) {
           action = "ERROR";
           note = "Shift tidak valid (gunakan RED atau BLUE)";
+        } else if (
+          hasExplicitTarget &&
+          (parsedTarget === null || Number.isNaN(parsedTarget) || parsedTarget < 1)
+        ) {
+          action = "ERROR";
+          note = "Target Foto harus angka minimal 1";
         } else if (seenNiks.has(nik.toLowerCase())) {
           action = "ERROR";
           note = "NIK duplikat di dalam file Excel";
@@ -273,6 +303,14 @@ export function SettingsGroupLeaderPanel({
               diffParts.push(
                 `Shift: ${oldShift ? oldShift.shiftCode : "-"} -> ${shiftObj.shiftCode}`
               );
+            }
+            const curTarget = normalizeTargetPhotosClient(cur.targetPhotos, 1);
+            if (
+              hasExplicitTarget &&
+              parsedTarget !== null &&
+              parsedTarget !== curTarget
+            ) {
+              diffParts.push(`Target: ${curTarget} -> ${parsedTarget} foto`);
             }
             if (
               diffParts.length > 0 ||
@@ -300,6 +338,12 @@ export function SettingsGroupLeaderPanel({
           fullName,
           rawShift,
           shiftObj,
+          rawTarget,
+          hasExplicitTarget,
+          targetPhotos:
+            parsedTarget !== null && !Number.isNaN(parsedTarget) && parsedTarget >= 1
+              ? parsedTarget
+              : null,
           action,
           note,
         });
@@ -336,6 +380,9 @@ export function SettingsGroupLeaderPanel({
         nik: r.nik,
         fullName: r.fullName,
         shift: r.shiftObj!.shiftId,
+        ...(r.hasExplicitTarget && r.targetPhotos
+          ? { targetPhotos: r.targetPhotos }
+          : {}),
       }));
 
     if (!payloadItems.length) {
@@ -375,6 +422,7 @@ export function SettingsGroupLeaderPanel({
     setFormNik(gl ? normalizeNikClient(gl.employeeId) : "");
     setFormName(gl ? gl.fullName : "");
     setFormShiftId(gl ? gl.shiftId : activeShifts[0]?.shiftId || "");
+    setFormTargetPhotos(String(normalizeTargetPhotosClient(gl?.targetPhotos, 1)));
     setModalOpen(true);
   };
 
@@ -406,6 +454,7 @@ export function SettingsGroupLeaderPanel({
           departmentId: editing ? editing.departmentId : defDept,
           areaId: editing ? editing.areaId : defArea,
           shiftId: formShiftId,
+          targetPhotos: normalizeTargetPhotosClient(formTargetPhotos, 1),
           email: editing ? editing.email : "",
           requiredDays: editing
             ? editing.requiredDays
@@ -521,15 +570,16 @@ export function SettingsGroupLeaderPanel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-semibold text-white">
-              Upload Excel Group Leader (NIK, NAMA, SHIFT)
+              Upload Excel Group Leader (NIK, NAMA, SHIFT, TARGET FOTO)
             </h3>
             <p className="mt-1 text-xs text-slate-400">
               Gunakan kolom <code className="text-blue-400">NIK</code>,{" "}
-              <code className="text-blue-400">NAMA</code>, dan{" "}
+              <code className="text-blue-400">NAMA</code>,{" "}
               <code className="text-blue-400">SHIFT</code> (
               <code className="text-red-300">RED</code> /{" "}
-              <code className="text-blue-300">BLUE</code>). NIK yang sudah ada
-              otomatis memperbarui Nama &amp; Shift; NIK baru akan ditambahkan.
+              <code className="text-blue-300">BLUE</code>), dan opsional{" "}
+              <code className="text-emerald-300">TARGET FOTO</code> (default 1).
+              NIK yang sudah ada otomatis diperbarui; NIK baru akan ditambahkan.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -591,6 +641,7 @@ export function SettingsGroupLeaderPanel({
                     <th>NIK</th>
                     <th>NAMA</th>
                     <th>SHIFT</th>
+                    <th>TARGET FOTO</th>
                     <th>Status</th>
                     <th>Keterangan</th>
                   </tr>
@@ -613,6 +664,19 @@ export function SettingsGroupLeaderPanel({
                           <span className="text-red-300">
                             {r.rawShift || "-"}
                           </span>
+                        )}
+                      </td>
+                      <td className="text-xs text-slate-200">
+                        {r.hasExplicitTarget ? (
+                          r.targetPhotos ? (
+                            `${r.targetPhotos} Foto`
+                          ) : (
+                            <span className="text-red-300">
+                              {r.rawTarget || "-"}
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-slate-400">Default/Tetap</span>
                         )}
                       </td>
                       <td>
@@ -727,6 +791,7 @@ export function SettingsGroupLeaderPanel({
                 <th>NIK</th>
                 <th>Nama Group Leader</th>
                 <th>Shift (RED/BLUE)</th>
+                <th>Target Foto</th>
                 <th>Status</th>
                 <th className="text-right">Aksi</th>
               </tr>
@@ -734,13 +799,17 @@ export function SettingsGroupLeaderPanel({
             <tbody>
               {filteredGLs.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
                     Tidak ada data Group Leader yang sesuai.
                   </td>
                 </tr>
               ) : (
                 filteredGLs.map((gl) => {
                   const sObj = shiftMap[gl.shiftId];
+                  const targetPhotos = normalizeTargetPhotosClient(
+                    gl.targetPhotos,
+                    1
+                  );
                   return (
                     <tr key={gl.glId}>
                       <td className="whitespace-nowrap font-semibold text-blue-400">
@@ -754,6 +823,11 @@ export function SettingsGroupLeaderPanel({
                           shiftCode={sObj?.shiftCode}
                           shiftName={sObj?.shiftName}
                         />
+                      </td>
+                      <td>
+                        <span className="inline-flex whitespace-nowrap rounded-full border border-blue-500/40 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-blue-300">
+                          {targetPhotos} Foto/Hari
+                        </span>
                       </td>
                       <td>
                         {gl.isActive ? (
@@ -816,7 +890,7 @@ export function SettingsGroupLeaderPanel({
             ? `Edit Group Leader (${normalizeNikClient(editing.employeeId)})`
             : "Tambah Group Leader Baru"
         }
-        subtitle="Data NIK (5 digit), Nama, dan Shift (RED / BLUE)"
+        subtitle="Data NIK (5 digit), Nama, Shift (RED / BLUE), dan Target Foto"
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSaveForm} className="space-y-4">
@@ -861,6 +935,24 @@ export function SettingsGroupLeaderPanel({
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-300">
+              Target Foto per Hari *
+            </label>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={formTargetPhotos}
+              onChange={(e) => setFormTargetPhotos(e.target.value)}
+              placeholder="Contoh: 5"
+              className="mes-input"
+              required
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              Jumlah foto laporan produksi yang harus diupload per hari kerja.
+            </p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button

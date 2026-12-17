@@ -67,6 +67,40 @@ export function normalizeNikClient(val: string | number | undefined): string {
   return s;
 }
 
+export function normalizeTargetPhotosClient(
+  val: unknown,
+  fallback = 1
+): number {
+  const fb = Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 1;
+  if (val === undefined || val === null || String(val).trim() === "") return fb;
+  const n = parseInt(String(val).trim(), 10);
+  if (Number.isNaN(n) || n < 1) return fb;
+  return n;
+}
+
+export function PhotoTargetCount({
+  photoCount,
+  targetPhotos,
+}: {
+  photoCount?: number;
+  targetPhotos?: number;
+}) {
+  const count = Number(photoCount || 0);
+  const target = normalizeTargetPhotosClient(targetPhotos, 1);
+  const cls =
+    count >= target
+      ? "text-emerald-400"
+      : count > 0
+        ? "text-amber-300"
+        : "text-white";
+  return (
+    <span className="whitespace-nowrap">
+      <span className={`font-semibold ${cls}`}>{count}</span>
+      <span className="text-slate-400"> / {target} foto</span>
+    </span>
+  );
+}
+
 export function ShiftBadge({
   shiftCode,
   shiftName,

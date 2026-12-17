@@ -36,7 +36,8 @@ var COL_USERS = {
 
 var COL_GL = {
   GL_ID: 0, EMPLOYEE_ID: 1, GL_CODE: 2, FULL_NAME: 3, DEPARTMENT_ID: 4,
-  AREA_ID: 5, SHIFT_ID: 6, EMAIL: 7, REQUIRED_DAYS: 8, IS_ACTIVE: 9, CREATED_AT: 10
+  AREA_ID: 5, SHIFT_ID: 6, EMAIL: 7, REQUIRED_DAYS: 8, IS_ACTIVE: 9, CREATED_AT: 10,
+  TARGET_PHOTOS: 11
 };
 
 var COL_DEPT = {
@@ -86,6 +87,32 @@ var COL_AUDIT = {
 var REQ_SS_CACHE_ = null;
 var REQ_ROWS_CACHE_ = {};
 var REQ_5DAY_MIGRATED_ = false;
+var REQ_GL_TARGET_CHECKED_ = false;
+
+function ensureGlTargetPhotosColumn_(glSheet) {
+  if (!glSheet) return;
+  var targetCol = COL_GL.TARGET_PHOTOS + 1;
+  if (glSheet.getLastColumn() < targetCol) {
+    var hdr = glSheet.getRange(1, targetCol);
+    hdr.setValue('TargetPhotos');
+    hdr.setBackground('#0F172A');
+    hdr.setFontColor('#F8FAFC');
+    hdr.setFontWeight('bold');
+    var lastRow = glSheet.getLastRow();
+    if (lastRow > 1) {
+      var rng = glSheet.getRange(2, targetCol, lastRow - 1, 1);
+      var vals = rng.getDisplayValues();
+      var out = [];
+      for (var i = 0; i < vals.length; i++) {
+        var n = parseInt(String(vals[i][0] || '').trim(), 10);
+        out.push([(!isNaN(n) && n >= 1) ? String(n) : '1']);
+      }
+      rng.setValues(out);
+    }
+    SpreadsheetApp.flush();
+    delete REQ_ROWS_CACHE_['GroupLeaders'];
+  }
+}
 
 function ensureFiveDayWorkweekMigration_() {
   if (REQ_5DAY_MIGRATED_) return;
@@ -150,8 +177,8 @@ function bumpDataVersion_() {
 
 function getServerCached_(key) {
   try {
-    var fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     var raw = CacheService.getScriptCache().get(fullKey);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
@@ -163,8 +190,8 @@ function setServerCached_(key, obj, ttlSec) {
   try {
     var json = JSON.stringify(obj);
     if (!json || json.length > 90000) return;
-    var fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V7_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     CacheService.getScriptCache().put(fullKey, json, ttlSec || 120);
   } catch (e) {}
 }
@@ -839,6 +866,7 @@ function handleGetDashboardData_(payload, actor) {
       areaName: area ? area.name : '-',
       shiftName: shift ? shift.shiftName : '-',
       shiftCode: shift ? shift.shiftCode : '-',
+      targetPhotos: normalizeTargetPhotos_(gl.targetPhotos, 1),
       reportDate: targetDate,
       status: uiStatus,
       indicator: indicator,
@@ -1316,6 +1344,7 @@ function handleGetMonitoringData_(payload, actor) {
       shiftId: gl.shiftId,
       shiftCode: shiftMap[gl.shiftId] ? shiftMap[gl.shiftId].shiftCode : '-',
       shiftName: shiftMap[gl.shiftId] ? shiftMap[gl.shiftId].shiftName : '-',
+      targetPhotos: normalizeTargetPhotos_(gl.targetPhotos, 1),
       reportDate: targetDate,
       status: status,
       photoCount: photoCount,
@@ -1827,6 +1856,7 @@ function handleCrudGroupLeader_(payload, actor) {
   try {
     var ss = getSpreadsheet_();
     var sheet = ss.getSheetByName('GroupLeaders');
+    ensureGlTargetPhotosColumn_(sheet);
     var rows = readRows_(sheet);
 
     if (op === 'create') {
@@ -1835,6 +1865,7 @@ function handleCrudGroupLeader_(payload, actor) {
       var deptId = String(d.departmentId || '').trim();
       var areaId = String(d.areaId || '').trim();
       var shiftId = String(d.shiftId || '').trim();
+      var targetPhotos = normalizeTargetPhotos_(d.targetPhotos, 1);
       if (!employeeId || !fullName || !deptId || !areaId || !shiftId) {
         return { ok: false, error: 'NIK, Nama, Department, Area, dan Shift Group Leader wajib diisi.' };
       }
@@ -1854,13 +1885,14 @@ function handleCrudGroupLeader_(payload, actor) {
 
       var nextRow = sheet.getLastRow() + 1;
       sheet.getRange(nextRow, COL_GL.EMPLOYEE_ID + 1).setNumberFormat('@');
-      sheet.getRange(nextRow, 1, 1, 11).setValues([[
+      sheet.getRange(nextRow, 1, 1, 12).setValues([[
         newGlId, employeeId, glCode, fullName, deptId,
         areaId, shiftId, emailVal,
-        reqDays, d.isActive === false ? 'FALSE' : 'TRUE', nowStr
+        reqDays, d.isActive === false ? 'FALSE' : 'TRUE', nowStr,
+        String(targetPhotos)
       ]]);
       SpreadsheetApp.flush();
-      writeAuditLog_(actor, 'CREATE_GL', 'GroupLeaders', newGlId, 'Menambahkan Group Leader: ' + fullName + ' (' + employeeId + ')');
+      writeAuditLog_(actor, 'CREATE_GL', 'GroupLeaders', newGlId, 'Menambahkan Group Leader: ' + fullName + ' (' + employeeId + ', target ' + targetPhotos + ' foto/hari)');
       return { ok: true, glId: newGlId };
     }
 
@@ -1873,6 +1905,10 @@ function handleCrudGroupLeader_(payload, actor) {
       var cur = rows[rowIndex];
       var nextEmpId = normalizeNik_(d.employeeId !== undefined ? d.employeeId : cur[COL_GL.EMPLOYEE_ID]);
       var updatedName = String(d.fullName !== undefined ? d.fullName : cur[COL_GL.FULL_NAME]).trim();
+      var updatedTargetPhotos = normalizeTargetPhotos_(
+        d.targetPhotos !== undefined ? d.targetPhotos : cur[COL_GL.TARGET_PHOTOS],
+        normalizeTargetPhotos_(cur[COL_GL.TARGET_PHOTOS], 1)
+      );
       if (!nextEmpId || !updatedName) {
         return { ok: false, error: 'NIK dan Nama Group Leader tidak boleh kosong.' };
       }
@@ -1886,7 +1922,7 @@ function handleCrudGroupLeader_(payload, actor) {
       var updatedCode = cur[COL_GL.GL_CODE] || sanitizeFolderCode_(glId, updatedName);
       var updatedEmail = d.email !== undefined ? String(d.email).trim().toLowerCase() : cur[COL_GL.EMAIL];
       sheet.getRange(rowNum, COL_GL.EMPLOYEE_ID + 1).setNumberFormat('@');
-      sheet.getRange(rowNum, 1, 1, 11).setValues([[
+      sheet.getRange(rowNum, 1, 1, 12).setValues([[
         glId,
         nextEmpId,
         updatedCode,
@@ -1897,10 +1933,11 @@ function handleCrudGroupLeader_(payload, actor) {
         updatedEmail,
         String(d.requiredDays || cur[COL_GL.REQUIRED_DAYS]),
         d.isActive === false ? 'FALSE' : 'TRUE',
-        cur[COL_GL.CREATED_AT]
+        cur[COL_GL.CREATED_AT],
+        String(updatedTargetPhotos)
       ]]);
       SpreadsheetApp.flush();
-      writeAuditLog_(actor, 'UPDATE_GL', 'GroupLeaders', glId, 'Memperbarui data Group Leader: ' + updatedName + ' (' + nextEmpId + ')');
+      writeAuditLog_(actor, 'UPDATE_GL', 'GroupLeaders', glId, 'Memperbarui data Group Leader: ' + updatedName + ' (' + nextEmpId + ', target ' + updatedTargetPhotos + ' foto/hari)');
       return { ok: true };
     }
 
@@ -1985,6 +2022,7 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
   try {
     var ss = getSpreadsheet_();
     var glSheet = ss.getSheetByName('GroupLeaders');
+    ensureGlTargetPhotosColumn_(glSheet);
     var rows = readRows_(glSheet);
     var shifts = mapShifts_(readRows_(ss.getSheetByName('Shifts')));
     var depts = mapDepartments_(readRows_(ss.getSheetByName('Departments'))).filter(function(d) { return d.isActive; });
@@ -2008,6 +2046,9 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
       var nik = normalizeNik_(item.nik || item.employeeId);
       var fullName = String(item.fullName || item.nama || '').trim();
       var shiftObj = resolveShiftFromInput_(item.shift || item.shiftId, shifts);
+      var rawTarget = item.targetPhotos !== undefined ? item.targetPhotos : (item.targetFoto !== undefined ? item.targetFoto : item.target);
+      var hasExplicitTarget = rawTarget !== undefined && rawTarget !== null && String(rawTarget).trim() !== '';
+      var parsedTarget = hasExplicitTarget ? parseInt(String(rawTarget).trim(), 10) : null;
 
       if (!nik) {
         return { ok: false, error: 'Baris ' + (idx + 1) + ': NIK wajib diisi.' };
@@ -2017,6 +2058,9 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
       }
       if (!shiftObj) {
         return { ok: false, error: 'Baris ' + (idx + 1) + ' (' + nik + '): Shift "' + String(item.shift || '') + '" tidak valid. Gunakan RED atau BLUE.' };
+      }
+      if (hasExplicitTarget && (isNaN(parsedTarget) || parsedTarget < 1)) {
+        return { ok: false, error: 'Baris ' + (idx + 1) + ' (' + nik + '): Target Foto harus angka minimal 1.' };
       }
       var nikKey = nik.toLowerCase();
       if (seenFileNiks[nikKey]) {
@@ -2028,7 +2072,9 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
         nikKey: nikKey,
         fullName: fullName,
         shiftId: shiftObj.shiftId,
-        shiftName: shiftObj.shiftName
+        shiftName: shiftObj.shiftName,
+        hasExplicitTarget: hasExplicitTarget,
+        targetPhotos: parsedTarget
       });
     }
 
@@ -2043,11 +2089,14 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
 
       if (matchIdx !== undefined) {
         var cur = rows[matchIdx];
+        var curTarget = normalizeTargetPhotos_(cur[COL_GL.TARGET_PHOTOS], 1);
+        var nextTarget = rec.hasExplicitTarget ? rec.targetPhotos : curTarget;
         var sameName = String(cur[COL_GL.FULL_NAME] || '').trim() === rec.fullName;
         var sameShift = String(cur[COL_GL.SHIFT_ID] || '').trim() === rec.shiftId;
         var sameNikCase = String(cur[COL_GL.EMPLOYEE_ID] || '').trim() === rec.nik;
+        var sameTarget = curTarget === nextTarget;
 
-        if (sameName && sameShift && sameNikCase) {
+        if (sameName && sameShift && sameNikCase && sameTarget) {
           skippedCount++;
           continue;
         }
@@ -2055,7 +2104,7 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
         var rowNum = matchIdx + 2;
         var keepCode = cur[COL_GL.GL_CODE] || sanitizeFolderCode_(cur[COL_GL.GL_ID], rec.fullName);
         glSheet.getRange(rowNum, COL_GL.EMPLOYEE_ID + 1).setNumberFormat('@');
-        glSheet.getRange(rowNum, 1, 1, 11).setValues([[
+        glSheet.getRange(rowNum, 1, 1, 12).setValues([[
           cur[COL_GL.GL_ID],
           rec.nik,
           keepCode,
@@ -2066,15 +2115,18 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
           cur[COL_GL.EMAIL] || '',
           cur[COL_GL.REQUIRED_DAYS] || 'MON,TUE,WED,THU,FRI',
           cur[COL_GL.IS_ACTIVE] || 'TRUE',
-          cur[COL_GL.CREATED_AT] || nowStr
+          cur[COL_GL.CREATED_AT] || nowStr,
+          String(nextTarget)
         ]]);
         rows[matchIdx][COL_GL.EMPLOYEE_ID] = rec.nik;
         rows[matchIdx][COL_GL.FULL_NAME] = rec.fullName;
         rows[matchIdx][COL_GL.SHIFT_ID] = rec.shiftId;
+        rows[matchIdx][COL_GL.TARGET_PHOTOS] = String(nextTarget);
         updatedCount++;
       } else {
         var newGlId = nextSequentialId_(rows, COL_GL.GL_ID, 'GL-', 3);
         var glCode = sanitizeFolderCode_(newGlId, rec.fullName);
+        var initTarget = rec.hasExplicitTarget ? rec.targetPhotos : 1;
         var newRow = [
           newGlId,
           rec.nik,
@@ -2086,11 +2138,12 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
           '',
           'MON,TUE,WED,THU,FRI',
           'TRUE',
-          nowStr
+          nowStr,
+          String(initTarget)
         ];
         var insertRowNum = glSheet.getLastRow() + 1;
         glSheet.getRange(insertRowNum, COL_GL.EMPLOYEE_ID + 1).setNumberFormat('@');
-        glSheet.getRange(insertRowNum, 1, 1, 11).setValues([newRow]);
+        glSheet.getRange(insertRowNum, 1, 1, 12).setValues([newRow]);
         rows.push(newRow);
         existingByNik[rec.nikKey] = rows.length - 1;
         createdCount++;
@@ -2935,6 +2988,7 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
       shiftCode: shift ? shift.shiftCode : '-',
       shiftName: shift ? shift.shiftName : '-',
       areaName: areaMap[gl.areaId] ? areaMap[gl.areaId].name : '-',
+      targetPhotos: normalizeTargetPhotos_(gl.targetPhotos, 1),
       uploadedDays: uploadedDays,
       requiredDays: requiredDays,
       missedDays: missedDays,
@@ -3114,6 +3168,10 @@ function getSpreadsheet_() {
 function readRowsByName_(sheetName) {
   if (sheetName === 'GroupLeaders') {
     ensureFiveDayWorkweekMigration_();
+    if (!REQ_GL_TARGET_CHECKED_) {
+      REQ_GL_TARGET_CHECKED_ = true;
+      ensureGlTargetPhotosColumn_(getSpreadsheet_().getSheetByName('GroupLeaders'));
+    }
   }
   if (REQ_ROWS_CACHE_[sheetName]) return REQ_ROWS_CACHE_[sheetName];
   var sheet = getSpreadsheet_().getSheetByName(sheetName);
@@ -3185,7 +3243,8 @@ function mapGroupLeaders_(rows) {
       email: r[COL_GL.EMAIL],
       requiredDays: r[COL_GL.REQUIRED_DAYS],
       isActive: isTrue_(r[COL_GL.IS_ACTIVE]),
-      createdAt: r[COL_GL.CREATED_AT]
+      createdAt: r[COL_GL.CREATED_AT],
+      targetPhotos: normalizeTargetPhotos_(r[COL_GL.TARGET_PHOTOS], 1)
     };
   });
 }
@@ -3341,6 +3400,14 @@ function normalizeNik_(rawNik) {
     while (s.length < 5) s = '0' + s;
   }
   return s;
+}
+
+function normalizeTargetPhotos_(rawVal, fallback) {
+  var fb = (typeof fallback === 'number' && fallback >= 1) ? Math.floor(fallback) : 1;
+  if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') return fb;
+  var n = parseInt(String(rawVal).trim(), 10);
+  if (isNaN(n) || n < 1) return fb;
+  return n;
 }
 
 function computeSha256Hex_(input) {

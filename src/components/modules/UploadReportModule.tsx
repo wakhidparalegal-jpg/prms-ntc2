@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { gasFetch, invalidateCache } from "@/lib/client-cache";
 import { Modal } from "@/components/ui/Modal";
+import { normalizeTargetPhotosClient } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/ToastProvider";
 import type {
   MasterDataResponse,
@@ -740,6 +741,67 @@ export function UploadReportModule({
             </p>
           </div>
         </div>
+
+        {selectedGLObj && (() => {
+          const target = normalizeTargetPhotosClient(selectedGLObj.targetPhotos, 1);
+          const uploadedExisting = reportDate ? existingBanner.photoCount || 0 : 0;
+          const totalAfter = uploadedExisting + photos.length;
+          const remaining = Math.max(0, target - totalAfter);
+
+          return (
+            <div className="rounded-xl border border-blue-500/30 bg-blue-950/20 px-4 py-3 text-xs">
+              {!reportDate ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-200">
+                    Target Upload{" "}
+                    <strong className="text-white">{selectedGLObj.fullName}</strong>:{" "}
+                    <strong className="text-blue-400">{target} foto / hari</strong>
+                  </span>
+                  {photos.length > 0 ? (
+                    <span className="text-slate-300">
+                      Antrean saat ini:{" "}
+                      <strong className="text-cyan-300">{photos.length} foto</strong>
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">
+                      Pilih tanggal laporan untuk melihat progres hari tersebut
+                    </span>
+                  )}
+                </div>
+              ) : remaining === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-emerald-300">
+                    <strong>Target Tercapai:</strong> {totalAfter} / {target} foto
+                    untuk {selectedGLObj.fullName} ({reportDate}).
+                  </span>
+                  <span className="text-[11px] text-emerald-200/80">
+                    Terunggah: {uploadedExisting} • Antrean: {photos.length}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-200">
+                    Target Upload{" "}
+                    <strong className="text-white">{selectedGLObj.fullName}</strong>:{" "}
+                    <strong className="text-blue-400">{target} foto/hari</strong> •
+                    Terunggah:{" "}
+                    <strong className="text-white">{uploadedExisting}</strong>
+                    {photos.length > 0 && (
+                      <>
+                        {" "}
+                        • Antrean:{" "}
+                        <strong className="text-cyan-300">{photos.length}</strong>
+                      </>
+                    )}
+                  </span>
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                    Kurang {remaining} foto dari target
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Dropzone & Camera Controls */}
         <div>

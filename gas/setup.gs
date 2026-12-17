@@ -24,7 +24,8 @@ var PRMS_SCHEMA = {
   ],
   GroupLeaders: [
     'GlId', 'EmployeeId', 'GlCode', 'FullName', 'DepartmentId',
-    'AreaId', 'ShiftId', 'Email', 'RequiredDays', 'IsActive', 'CreatedAt'
+    'AreaId', 'ShiftId', 'Email', 'RequiredDays', 'IsActive', 'CreatedAt',
+    'TargetPhotos'
   ],
   Departments: [
     'DepartmentId', 'Code', 'Name', 'Description', 'IsActive'
@@ -199,10 +200,10 @@ function seedInitialMasterData_(ss) {
     glSheet.getRange(2, 2, Math.max(glSheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
   }
   if (glSheet.getLastRow() <= 1) {
-    glSheet.getRange(2, 1, 3, 11).setValues([
-      ['GL-001', 'EMP-001', 'GL_001_ACHMAD', 'Achmad', 'DEPT-01', 'AREA-01', 'SHF-01', 'achmad@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr],
-      ['GL-002', 'EMP-002', 'GL_002_BUDI', 'Budi', 'DEPT-01', 'AREA-02', 'SHF-01', 'budi@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr],
-      ['GL-003', 'EMP-003', 'GL_003_CHAIRUL', 'Chairul', 'DEPT-01', 'AREA-03', 'SHF-02', 'chairul@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr]
+    glSheet.getRange(2, 1, 3, 12).setValues([
+      ['GL-001', 'EMP-001', 'GL_001_ACHMAD', 'Achmad', 'DEPT-01', 'AREA-01', 'SHF-01', 'achmad@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr, '1'],
+      ['GL-002', 'EMP-002', 'GL_002_BUDI', 'Budi', 'DEPT-01', 'AREA-02', 'SHF-01', 'budi@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr, '1'],
+      ['GL-003', 'EMP-003', 'GL_003_CHAIRUL', 'Chairul', 'DEPT-01', 'AREA-03', 'SHF-02', 'chairul@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr, '1']
     ]);
   }
 

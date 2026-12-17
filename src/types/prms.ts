@@ -57,6 +57,7 @@ export interface GroupLeader {
   requiredDays: string;
   isActive: boolean;
   createdAt: string;
+  targetPhotos?: number;
 }
 
 export interface UserAccount {
@@ -155,6 +156,7 @@ export interface DashboardStatusRow {
   areaName: string;
   shiftName: string;
   shiftCode: string;
+  targetPhotos?: number;
   reportDate: string;
   status: ReportStatus;
   indicator: "GREEN" | "YELLOW" | "RED" | "GRAY";
@@ -188,6 +190,7 @@ export interface MonthlyMatrixRow {
   shiftCode: string;
   shiftName: string;
   areaName: string;
+  targetPhotos?: number;
   uploadedDays: number;
   requiredDays: number;
   missedDays: number;
@@ -263,6 +266,7 @@ export interface MonitoringRow {
   shiftId: string;
   shiftCode: string;
   shiftName: string;
+  targetPhotos?: number;
   reportDate: string;
   status: ReportStatus;
   photoCount: number;

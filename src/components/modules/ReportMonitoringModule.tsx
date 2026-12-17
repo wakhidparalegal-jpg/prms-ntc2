@@ -12,7 +12,13 @@ import {
 } from "lucide-react";
 import { gasFetch } from "@/lib/client-cache";
 import { exportToExcel, exportToPdf } from "@/lib/export-utils";
-import { ShiftBadge, StatusBadge, normalizeNikClient } from "@/components/ui/Badge";
+import {
+  PhotoTargetCount,
+  ShiftBadge,
+  StatusBadge,
+  normalizeNikClient,
+  normalizeTargetPhotosClient,
+} from "@/components/ui/Badge";
 import { DownloadZipModal } from "@/components/DownloadZipModal";
 import { SyncDriveButton } from "@/components/SyncDriveButton";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -128,6 +134,7 @@ export function ReportMonitoringModule({
       Tanggal: r.reportDate,
       Status: r.status,
       "Jumlah Foto": r.photoCount,
+      "Target Foto": normalizeTargetPhotosClient(r.targetPhotos, 1),
       "Waktu Upload": r.uploadedAt || "-",
     }));
     exportToExcel(
@@ -147,7 +154,7 @@ export function ReportMonitoringModule({
       `PRMS_Monitoring_${selectedDate}`,
       "Laporan Monitoring Upload Harian",
       `Tanggal: ${selectedDate}`,
-      ["No", "Group Leader", "Department", "Area", "Shift", "Status", "Foto", "Waktu Upload"],
+      ["No", "Group Leader", "Department", "Area", "Shift", "Status", "Foto / Target", "Waktu Upload"],
       data.rows.map((r) => [
         r.no,
         r.glName,
@@ -155,7 +162,7 @@ export function ReportMonitoringModule({
         r.areaName,
         r.shiftName,
         r.status,
-        r.photoCount,
+        `${r.photoCount} / ${normalizeTargetPhotosClient(r.targetPhotos, 1)}`,
         r.uploadedAt || "-",
       ])
     );
@@ -394,7 +401,7 @@ export function ReportMonitoringModule({
                   <th>Area</th>
                   <th>Shift</th>
                   <th>Status</th>
-                  <th>Jumlah Foto</th>
+                  <th>Foto / Target</th>
                   <th>Waktu Upload</th>
                   <th className="text-right">Detail</th>
                 </tr>
@@ -426,8 +433,11 @@ export function ReportMonitoringModule({
                       <td>
                         <StatusBadge status={row.status} />
                       </td>
-                      <td className="font-semibold text-white">
-                        {row.photoCount}
+                      <td>
+                        <PhotoTargetCount
+                          photoCount={row.photoCount}
+                          targetPhotos={row.targetPhotos}
+                        />
                       </td>
                       <td className="whitespace-nowrap text-xs">
                         {row.uploadedAt || "-"}

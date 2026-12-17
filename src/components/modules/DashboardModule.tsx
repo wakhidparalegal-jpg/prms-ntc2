@@ -31,6 +31,8 @@ import { gasFetch } from "@/lib/client-cache";
 import { exportToExcel } from "@/lib/export-utils";
 import {
   normalizeNikClient,
+  normalizeTargetPhotosClient,
+  PhotoTargetCount,
   ShiftBadge,
   StatusBadge,
 } from "@/components/ui/Badge";
@@ -140,6 +142,7 @@ export function DashboardModule({
         "Group Leader": r.glName,
         Shift: r.shiftName,
         Area: r.areaName,
+        "Target Foto/Hari": normalizeTargetPhotosClient(r.targetPhotos, 1),
       };
       matrix.days.forEach((dm, i) => {
         const colName = `${dm.num < 10 ? `0${dm.num}` : dm.num} (${dm.day})`;
@@ -639,6 +642,9 @@ export function DashboardModule({
                               shiftCode={r.shiftCode}
                               shiftName={r.shiftName}
                             />
+                            <span className="text-slate-400">
+                              • Target {normalizeTargetPhotosClient(r.targetPhotos, 1)}
+                            </span>
                           </div>
                         </td>
 
@@ -651,7 +657,7 @@ export function DashboardModule({
                           if (cell.s === "D" || cell.s === "L") {
                             cls = "mx-done";
                             txt = cell.p ? String(cell.p) : "✓";
-                            statusText = `Sudah Upload (${cell.p || 0} foto${cell.t ? `, jam ${cell.t}` : ""})`;
+                            statusText = `Sudah Upload (${cell.p || 0}/${normalizeTargetPhotosClient(r.targetPhotos, 1)} foto${cell.t ? `, jam ${cell.t}` : ""})`;
                           } else if (cell.s === "X" || cell.s === "P") {
                             cls = "mx-miss";
                             txt = "✕";
@@ -781,7 +787,7 @@ export function DashboardModule({
                 <th>Department / Area</th>
                 <th>Tanggal Laporan</th>
                 <th>Upload Status</th>
-                <th>Jumlah Foto</th>
+                <th>Foto / Target</th>
                 <th>Upload Time</th>
                 <th className="text-right">Action</th>
               </tr>
@@ -820,10 +826,10 @@ export function DashboardModule({
                       <StatusBadge status={row.status} />
                     </td>
                     <td>
-                      <span className="font-semibold text-white">
-                        {row.photoCount}
-                      </span>{" "}
-                      foto
+                      <PhotoTargetCount
+                        photoCount={row.photoCount}
+                        targetPhotos={row.targetPhotos}
+                      />
                     </td>
                     <td className="whitespace-nowrap">{row.uploadTime}</td>
                     <td className="text-right">

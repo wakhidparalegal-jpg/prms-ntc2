@@ -10,7 +10,7 @@
     glId: ''
   };
 
-  var STORAGE_PREFIX = 'prms_swr_v6_';
+  var STORAGE_PREFIX = 'prms_swr_v7_';
   var IMG_CACHE_NAME = 'prms-img-v2';
   var MAX_IMAGE_BYTES = 1 * 1024 * 1024;
   var STALE_MS = 30000;
@@ -610,6 +610,21 @@
     return s;
   }
 
+  function normalizeTargetPhotosClient(rawVal, fallback) {
+    var fb = (typeof fallback === 'number' && fallback >= 1) ? Math.floor(fallback) : 1;
+    if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') return fb;
+    var n = parseInt(String(rawVal).trim(), 10);
+    if (isNaN(n) || n < 1) return fb;
+    return n;
+  }
+
+  function photoTargetHtml(photoCount, targetPhotos) {
+    var count = Number(photoCount || 0);
+    var target = normalizeTargetPhotosClient(targetPhotos, 1);
+    var countCls = count >= target ? 'text-emerald-400' : (count > 0 ? 'text-amber-300' : 'text-white');
+    return '<span class="font-semibold ' + countCls + '">' + count + '</span><span class="text-slate-400"> / ' + target + ' foto</span>';
+  }
+
   function shiftBadgeHtml(shiftInput) {
     if (!shiftInput || shiftInput === '-') return '<span class="badge-pill badge-off">-</span>';
     var rawCode = typeof shiftInput === 'string' ? shiftInput : (shiftInput.shiftCode || '');
@@ -1041,12 +1056,14 @@
       for (var i = 0; i < filteredRows.length; i++) {
         var r = filteredRows[i];
         var pctCls = r.compliancePct >= 95 ? 'text-emerald-400' : (r.compliancePct >= 80 ? 'text-blue-300' : 'text-red-400');
+        var rowTarget = normalizeTargetPhotosClient(r.targetPhotos, 1);
         tHtml += '<tr>' +
           '<td class="matrix-sticky-col">' +
           '<div class="truncate font-semibold text-white text-xs" title="' + esc(r.glName) + '">' + esc(r.glName) + '</div>' +
           '<div class="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-400">' +
           '<span>' + esc(normalizeNikClient(r.employeeId)) + '</span>' +
           shiftBadgeHtml({ shiftCode: r.shiftCode, shiftName: r.shiftName }) +
+          '<span class="text-slate-400">&bull; Target ' + rowTarget + '</span>' +
           '</div></td>';
 
         for (var c = 0; c < days.length; c++) {
@@ -1059,7 +1076,7 @@
           if (cell.s === 'D' || cell.s === 'L') {
             cls = 'mx-done';
             txt = cell.p ? String(cell.p) : '&#10003;';
-            statusText = 'Sudah Upload (' + (cell.p || 0) + ' foto' + (cell.t ? ', jam ' + cell.t : '') + ')';
+            statusText = 'Sudah Upload (' + (cell.p || 0) + '/' + rowTarget + ' foto' + (cell.t ? ', jam ' + cell.t : '') + ')';
           } else if (cell.s === 'X' || cell.s === 'P') {
             cls = 'mx-miss';
             txt = '&#10005;';
@@ -1123,7 +1140,8 @@
         NIK: normalizeNikClient(r.employeeId),
         'Group Leader': r.glName,
         Shift: r.shiftName,
-        Area: r.areaName
+        Area: r.areaName,
+        'Target Foto/Hari': normalizeTargetPhotosClient(r.targetPhotos, 1)
       };
       for (var i = 0; i < days.length; i++) {
         var dm = days[i];
@@ -1238,7 +1256,7 @@
     html += '<div class="mes-card p-5"><div class="mb-4"><h3 class="font-display text-base font-semibold text-white">Status Monitoring Group Leader</h3>' +
       '<p class="text-xs text-slate-400">Hijau = Sudah Upload &bull; Silang Merah = Belum Upload</p></div>';
     html += '<div class="mes-table-wrap"><table class="mes-table"><thead><tr>' +
-      '<th>No.</th><th>Group Leader</th><th>Department / Area</th><th>Tanggal</th><th>Upload Status</th><th>Jumlah Foto</th><th>Upload Time</th><th class="text-right">Action</th>' +
+      '<th>No.</th><th>Group Leader</th><th>Department / Area</th><th>Tanggal</th><th>Upload Status</th><th>Foto / Target</th><th>Upload Time</th><th class="text-right">Action</th>' +
       '</tr></thead><tbody>';
 
     if (!data.statusRows.length) {
@@ -1251,7 +1269,7 @@
           '<td><div>' + esc(r.departmentName) + '</div><div class="text-[11px] text-slate-400">' + esc(r.areaName) + '</div></td>' +
           '<td class="whitespace-nowrap">' + esc(r.reportDate) + '</td>' +
           '<td>' + statusBadgeHtml(r.status) + '</td>' +
-          '<td><span class="font-semibold text-white">' + r.photoCount + '</span> foto</td>' +
+          '<td>' + photoTargetHtml(r.photoCount, r.targetPhotos) + '</td>' +
           '<td class="whitespace-nowrap">' + esc(r.uploadTime) + '</td>' +
           '<td class="text-right">' + (r.reportId ? '<button type="button" data-action="view-report" data-id="' + esc(r.reportId) + '" class="mes-btn mes-btn-secondary py-1 px-2.5 text-xs text-blue-300 border-blue-500/40">View Detail</button>' : '-') + '</td>' +
           '</tr>';
@@ -1410,6 +1428,7 @@
       '<div><label class="mb-1 block text-xs uppercase text-slate-300">Tanggal Laporan *</label><input id="up-date" type="date" value="" class="mes-input" required /><p class="mt-1.5 text-[11px] leading-relaxed text-amber-300/90">Pastikan pilih tanggal, bulan, tahun sesuai dengan Foto laporan produksi yang akan di UPLOAD</p></div>' +
       '<div><label class="mb-1 block text-xs uppercase text-slate-300">Nama Group Leader *</label><select id="up-gl" class="mes-input" required' + (isGLRole ? ' disabled' : '') + '>' + glOpts + '</select><p class="mt-1.5 text-[11px] leading-relaxed text-amber-300/90">Pilih Group Leader sesuai dengan Foto Laporan Produksi yang akan di Upload</p></div>' +
       '</div>' +
+      '<div id="up-target-info" class="hidden-view rounded-xl border border-blue-500/30 bg-blue-950/20 px-4 py-3 text-xs"></div>' +
       '<div><label class="mb-1.5 block text-xs uppercase text-slate-300">Upload Foto / Gambar (Kamera HP, Kamera Live, atau Galeri, Maks 1 MB/Foto) *</label>' +
       '<div id="up-dropzone" class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1e2d4a] bg-[#0d1322] px-5 py-7 text-center transition hover:border-blue-500">' +
       svgIcon('M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z M15 13a3 3 0 11-6 0 3 3 0 016 0z', 'h-8 w-8 text-blue-400') +
@@ -1454,6 +1473,47 @@
     var fileInput = document.getElementById('up-file-input');
     var replaceInput = document.getElementById('up-replace-input');
     var replacingIdx = -1;
+    var existingReportPhotos = 0;
+
+    function updateTargetInfoBox() {
+      var box = document.getElementById('up-target-info');
+      if (!box) return;
+      var selId = upGl.value;
+      if (!selId) {
+        box.classList.add('hidden-view');
+        box.innerHTML = '';
+        return;
+      }
+      var glObj = activeGLs.filter(function(g) { return g.glId === selId; })[0];
+      if (!glObj) {
+        box.classList.add('hidden-view');
+        box.innerHTML = '';
+        return;
+      }
+      var target = normalizeTargetPhotosClient(glObj.targetPhotos, 1);
+      var queued = STATE.uploadQueue.length;
+      var hasDate = Boolean(upDate.value);
+      var totalAfter = (hasDate ? existingReportPhotos : 0) + queued;
+      var remaining = Math.max(0, target - totalAfter);
+
+      box.classList.remove('hidden-view');
+      if (!hasDate) {
+        box.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<span class="text-slate-200">Target Upload <strong class="text-white">' + esc(glObj.fullName) + '</strong>: <strong class="text-blue-400">' + target + ' foto / hari</strong></span>' +
+          (queued > 0 ? '<span class="text-slate-300">Antrean saat ini: <strong class="text-cyan-300">' + queued + ' foto</strong></span>' : '<span class="text-slate-400">Pilih tanggal laporan untuk melihat progres hari tersebut</span>') +
+          '</div>';
+      } else if (remaining === 0) {
+        box.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<span class="text-emerald-300"><strong>Target Tercapai:</strong> ' + totalAfter + ' / ' + target + ' foto untuk ' + esc(glObj.fullName) + ' (' + esc(upDate.value) + ').</span>' +
+          '<span class="text-[11px] text-emerald-200/80">Terunggah: ' + existingReportPhotos + ' &bull; Antrean: ' + queued + '</span>' +
+          '</div>';
+      } else {
+        box.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<span class="text-slate-200">Target Upload <strong class="text-white">' + esc(glObj.fullName) + '</strong>: <strong class="text-blue-400">' + target + ' foto/hari</strong> &bull; Terunggah: <strong class="text-white">' + existingReportPhotos + '</strong>' + (queued > 0 ? ' &bull; Antrean: <strong class="text-cyan-300">' + queued + '</strong>' : '') + '</span>' +
+          '<span class="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">Kurang ' + remaining + ' foto dari target</span>' +
+          '</div>';
+      }
+    }
 
     function findLocalCachedReport(glIdVal, dateVal) {
       var uid = STATE.user ? STATE.user.userId : 'PUBLIC-GL';
@@ -1480,6 +1540,8 @@
 
     function applyDupBanner(res) {
       var b = document.getElementById('dup-banner');
+      existingReportPhotos = (res && res.exists && res.report) ? Number(res.report.photoCount || 0) : 0;
+      updateTargetInfoBox();
       if (!b) return;
       if (res && res.exists && res.report) {
         b.innerHTML = '<strong class="text-amber-300">Pencegahan Duplikasi Aktif — Mode Foto Susulan:</strong> Laporan untuk tanggal ini sudah ada (' + esc(res.report.reportId) + ', ' + (res.report.photoCount || 0) + ' foto). Foto baru akan ditambahkan sebagai <strong>foto susulan</strong>.';
@@ -1492,14 +1554,18 @@
     function checkDup() {
       var banner = document.getElementById('dup-banner');
       if (!upGl.value || !upDate.value) {
+        existingReportPhotos = 0;
+        updateTargetInfoBox();
         if (banner) banner.classList.add('hidden-view');
         return;
       }
       var localFound = findLocalCachedReport(upGl.value, upDate.value);
       if (localFound) {
         applyDupBanner({ exists: true, report: localFound });
-      } else if (banner) {
-        banner.classList.add('hidden-view');
+      } else {
+        existingReportPhotos = 0;
+        updateTargetInfoBox();
+        if (banner) banner.classList.add('hidden-view');
       }
       runGasFn('apiCall', STATE.token, 'checkExistingReport', {
         glId: upGl.value, reportDate: upDate.value
@@ -1584,6 +1650,7 @@
 
     function renderPreviewGrid() {
       updateQueueBar();
+      updateTargetInfoBox();
       var grid = document.getElementById('up-preview-grid');
       if (!grid) return;
       grid.innerHTML = STATE.uploadQueue.map(function(item, idx) {
@@ -1820,6 +1887,7 @@
       STATE.uploadQueue.forEach(function(item) { try { URL.revokeObjectURL(item.url); } catch (ex) {} });
       STATE.uploadQueue = [];
       upDate.value = '';
+      existingReportPhotos = 0;
       var dupEl = document.getElementById('dup-banner');
       if (dupEl) dupEl.classList.add('hidden-view');
       renderPreviewGrid();
@@ -1977,7 +2045,7 @@
 
     html += '<div class="mes-card p-5 xl:col-span-2"><h3 class="mb-4 font-display text-base font-semibold text-white">Tabel Monitoring Harian &mdash; ' + esc(ms.date) + '</h3>' +
       '<div class="mes-table-wrap"><table class="mes-table"><thead><tr>' +
-      '<th>No</th><th>Group Leader</th><th>Area</th><th>Shift</th><th>Status</th><th>Foto</th><th>Waktu Upload</th><th class="text-right">Detail</th>' +
+      '<th>No</th><th>Group Leader</th><th>Area</th><th>Shift</th><th>Status</th><th>Foto / Target</th><th>Waktu Upload</th><th class="text-right">Detail</th>' +
       '</tr></thead><tbody>';
 
     if (!data.rows.length) {
@@ -1990,7 +2058,7 @@
         html += '<tr><td>' + r.no + '</td>' +
           '<td><div class="font-semibold text-white">' + esc(r.glName) + '</div><div class="text-[11px] text-slate-400">' + esc(normalizeNikClient(r.employeeId)) + '</div></td>' +
           '<td>' + esc(r.areaName) + '</td><td>' + shiftBadgeHtml({ shiftCode: r.shiftCode, shiftName: r.shiftName }) + '</td>' +
-          '<td>' + statusBadgeHtml(r.status) + '</td><td class="font-semibold text-white">' + r.photoCount + '</td>' +
+          '<td>' + statusBadgeHtml(r.status) + '</td><td>' + photoTargetHtml(r.photoCount, r.targetPhotos) + '</td>' +
           '<td class="whitespace-nowrap text-xs">' + esc(r.uploadedAt || '-') + '</td>' +
           '<td class="text-right">' + (btns || '-') + '</td></tr>';
       });
@@ -2026,12 +2094,12 @@
 
     document.getElementById('mon-exp-xlsx').onclick = function() {
       exportExcel('PRMS_Monitoring_' + ms.date, 'Monitoring', data.rows.map(function(r) {
-        return { No: r.no, 'Group Leader': r.glName, Area: r.areaName, Shift: r.shiftName, Status: r.status, 'Jumlah Foto': r.photoCount, 'Waktu Upload': r.uploadedAt || '-' };
+        return { No: r.no, 'Group Leader': r.glName, Area: r.areaName, Shift: r.shiftName, Status: r.status, 'Jumlah Foto': r.photoCount, 'Target Foto': normalizeTargetPhotosClient(r.targetPhotos, 1), 'Waktu Upload': r.uploadedAt || '-' };
       }));
     };
     document.getElementById('mon-exp-pdf').onclick = function() {
-      exportPdf('PRMS_Monitoring_' + ms.date, 'Monitoring Harian ' + ms.date, ['No', 'Group Leader', 'Area', 'Shift', 'Status', 'Foto', 'Waktu Upload'],
-        data.rows.map(function(r) { return [r.no, r.glName, r.areaName, r.shiftName, r.status, r.photoCount, r.uploadedAt || '-']; })
+      exportPdf('PRMS_Monitoring_' + ms.date, 'Monitoring Harian ' + ms.date, ['No', 'Group Leader', 'Area', 'Shift', 'Status', 'Foto / Target', 'Waktu Upload'],
+        data.rows.map(function(r) { return [r.no, r.glName, r.areaName, r.shiftName, r.status, r.photoCount + ' / ' + normalizeTargetPhotosClient(r.targetPhotos, 1), r.uploadedAt || '-']; })
       );
     };
   }
@@ -2056,7 +2124,7 @@
       '</select></div>' +
       '<button id="gl-add-btn" type="button" class="mes-btn mes-btn-primary py-2 text-xs">+ Tambah Group Leader</button></div>' +
       '<div class="mes-card p-5"><div class="mes-table-wrap"><table class="mes-table"><thead><tr>' +
-      '<th>NIK</th><th>Nama GL</th><th>Department / Area</th><th>Shift</th><th>Hari Wajib</th><th>Status</th><th class="text-right">Aksi</th>' +
+      '<th>NIK</th><th>Nama GL</th><th>Department / Area</th><th>Shift</th><th>Target Foto</th><th>Hari Wajib</th><th>Status</th><th class="text-right">Aksi</th>' +
       '</tr></thead><tbody id="gl-tbody"></tbody></table></div></div></div>';
 
     document.getElementById('main-content').innerHTML = html;
@@ -2079,6 +2147,7 @@
           '<td><div class="font-semibold text-white">' + esc(g.fullName) + '</div><div class="text-[11px] text-slate-400">' + esc(g.email) + '</div></td>' +
           '<td><div>' + esc(deptMap[g.departmentId] || '-') + '</div><div class="text-[11px] text-slate-400">' + esc(areaMap[g.areaId] || '-') + '</div></td>' +
           '<td>' + shiftBadgeHtml(shiftMap[g.shiftId]) + '</td>' +
+          '<td><span class="badge-pill badge-good">' + normalizeTargetPhotosClient(g.targetPhotos, 1) + ' Foto/Hari</span></td>' +
           '<td class="text-[11px] text-slate-300">' + esc(g.requiredDays) + '</td>' +
           '<td>' + (g.isActive ? '<span class="badge-pill badge-done">AKTIF</span>' : '<span class="badge-pill badge-pending">NONAKTIF</span>') + '</td>' +
           '<td class="text-right"><div class="flex justify-end gap-1.5">' +
@@ -2141,7 +2210,8 @@
       STATE.master.areas.map(function(a) { return '<option value="' + esc(a.areaId) + '"' + (gl && gl.areaId === a.areaId ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></div>' +
       '<div><label class="mb-1 block text-xs text-slate-300">Shift *</label><select id="glf-shift" class="mes-input">' +
       STATE.master.shifts.filter(function(s) { return s.isActive; }).map(function(s) { return '<option value="' + esc(s.shiftId) + '"' + (gl && gl.shiftId === s.shiftId ? ' selected' : '') + '>' + esc(s.shiftName) + '</option>'; }).join('') + '</select></div>' +
-      '<div><label class="mb-1 block text-xs text-slate-300">User (Opsional)</label><input id="glf-email" type="text" value="' + esc(gl ? gl.email : '') + '" class="mes-input" /></div>' +
+      '<div><label class="mb-1 block text-xs text-slate-300">Target Foto per Hari *</label><input id="glf-target" type="number" min="1" step="1" value="' + normalizeTargetPhotosClient(gl ? gl.targetPhotos : 1, 1) + '" class="mes-input" required /></div>' +
+      '<div class="sm:col-span-2"><label class="mb-1 block text-xs text-slate-300">User (Opsional)</label><input id="glf-email" type="text" value="' + esc(gl ? gl.email : '') + '" class="mes-input" /></div>' +
       '</div><div><label class="mb-2 block text-xs text-slate-300">Hari Wajib Upload</label><div class="flex flex-wrap gap-2">' +
       days.map(function(d) {
         return '<label class="flex items-center gap-1.5 rounded-lg border border-[#1e2d4a] bg-[#0d1322] px-3 py-1.5 text-xs"><input type="checkbox" name="glf-days" value="' + d + '"' + (curDays.indexOf(d) !== -1 ? ' checked' : '') + ' /> ' + d + '</label>';
@@ -2160,6 +2230,7 @@
         departmentId: document.getElementById('glf-dept').value,
         areaId: document.getElementById('glf-area').value,
         shiftId: document.getElementById('glf-shift').value,
+        targetPhotos: normalizeTargetPhotosClient(document.getElementById('glf-target').value, 1),
         email: document.getElementById('glf-email').value.trim(),
         requiredDays: checkedDays.join(','),
         isActive: gl ? gl.isActive : true
@@ -2545,8 +2616,8 @@
 
       '<div class="mes-card space-y-4 p-5">' +
       '<div class="flex flex-wrap items-start justify-between gap-3">' +
-      '<div><h3 class="font-display text-base font-semibold text-white">Upload Excel Group Leader (NIK, NAMA, SHIFT)</h3>' +
-      '<p class="mt-1 text-xs text-slate-400">Gunakan kolom <code class="text-blue-400">NIK</code>, <code class="text-blue-400">NAMA</code>, dan <code class="text-blue-400">SHIFT</code> (<code class="text-red-300">RED</code> / <code class="text-blue-300">BLUE</code>). NIK yang sudah ada otomatis memperbarui Nama &amp; Shift; NIK baru akan ditambahkan.</p></div>' +
+      '<div><h3 class="font-display text-base font-semibold text-white">Upload Excel Group Leader (NIK, NAMA, SHIFT, TARGET FOTO)</h3>' +
+      '<p class="mt-1 text-xs text-slate-400">Gunakan kolom <code class="text-blue-400">NIK</code>, <code class="text-blue-400">NAMA</code>, <code class="text-blue-400">SHIFT</code> (<code class="text-red-300">RED</code> / <code class="text-blue-300">BLUE</code>), dan opsional <code class="text-emerald-300">TARGET FOTO</code> (default 1). NIK yang sudah ada otomatis diperbarui; NIK baru akan ditambahkan.</p></div>' +
       '<div class="flex flex-wrap gap-2">' +
       '<button id="sgl-dl-template" type="button" class="mes-btn mes-btn-secondary py-2 text-xs">' +
       svgIcon('M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4', 'h-3.5 w-3.5') +
@@ -2568,7 +2639,7 @@
       '<button id="sgl-add-btn" type="button" class="mes-btn mes-btn-emerald py-2 text-xs">+ Tambah Group Leader</button>' +
       '</div>' +
       '<div class="mes-table-wrap"><table class="mes-table"><thead><tr>' +
-      '<th>NIK</th><th>Nama Group Leader</th><th>Shift (RED/BLUE)</th><th>Status</th><th class="text-right">Aksi</th>' +
+      '<th>NIK</th><th>Nama Group Leader</th><th>Shift (RED/BLUE)</th><th>Target Foto</th><th>Status</th><th class="text-right">Aksi</th>' +
       '</tr></thead><tbody id="sgl-tbody"></tbody></table></div></div></div>';
 
     body.innerHTML = html;
@@ -2584,12 +2655,13 @@
       });
       var tbody = document.getElementById('sgl-tbody');
       if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Tidak ada data Group Leader yang sesuai.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">Tidak ada data Group Leader yang sesuai.</td></tr>';
         return;
       }
       tbody.innerHTML = filtered.map(function(g) {
         var sObj = shiftMap[g.shiftId];
         var nikText = normalizeNikClient(g.employeeId);
+        var targetPhotos = normalizeTargetPhotosClient(g.targetPhotos, 1);
         var togBtnCls = g.isActive
           ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
           : 'mes-btn-emerald';
@@ -2597,6 +2669,7 @@
           '<td class="font-semibold text-blue-400 whitespace-nowrap">' + esc(nikText) + '</td>' +
           '<td class="font-semibold text-white">' + esc(g.fullName) + '</td>' +
           '<td>' + shiftBadgeHtml(sObj) + '</td>' +
+          '<td><span class="badge-pill badge-good">' + targetPhotos + ' Foto/Hari</span></td>' +
           '<td>' + (g.isActive ? '<span class="badge-pill badge-done">AKTIF</span>' : '<span class="badge-pill badge-pending">NONAKTIF</span>') + '</td>' +
           '<td class="text-right"><div class="flex justify-end gap-1.5">' +
           '<button type="button" data-sgl-edit="' + esc(g.glId) + '" class="mes-btn mes-btn-secondary py-1 px-2.5 text-xs">Edit</button>' +
@@ -2632,13 +2705,17 @@
         (pv.errorCount > 0 ? '<span class="badge-pill badge-pending">Error: ' + pv.errorCount + '</span>' : '') +
         '</div></div>' +
         '<div class="mes-table-wrap max-h-72 overflow-y-auto"><table class="mes-table"><thead><tr>' +
-        '<th>Baris</th><th>NIK</th><th>NAMA</th><th>SHIFT</th><th>Status</th><th>Keterangan</th>' +
+        '<th>Baris</th><th>NIK</th><th>NAMA</th><th>SHIFT</th><th>TARGET FOTO</th><th>Status</th><th>Keterangan</th>' +
         '</tr></thead><tbody>' +
         rows.map(function(r) {
+          var tCell = r.hasExplicitTarget
+            ? (r.targetPhotos ? (r.targetPhotos + ' Foto') : '<span class="text-red-300">' + esc(r.rawTarget || '-') + '</span>')
+            : '<span class="text-slate-400">Default/Tetap</span>';
           return '<tr><td class="text-slate-400">' + r.rowNum + '</td>' +
             '<td class="font-semibold text-blue-400">' + esc(r.nik || '-') + '</td>' +
             '<td class="text-white">' + esc(r.fullName || '-') + '</td>' +
             '<td>' + (r.shiftObj ? shiftBadgeHtml(r.shiftObj) : '<span class="text-red-300">' + esc(r.rawShift || '-') + '</span>') + '</td>' +
+            '<td class="text-xs text-slate-200">' + tCell + '</td>' +
             '<td>' + statusBadge(r.action) + '</td>' +
             '<td class="text-xs ' + (r.action === 'ERROR' ? 'text-red-300' : 'text-slate-300') + '">' + esc(r.note) + '</td></tr>';
         }).join('') +
@@ -2663,7 +2740,9 @@
           var payloadItems = STATE.glExcelPreview.rows
             .filter(function(r) { return r.action === 'TAMBAH' || r.action === 'UBAH'; })
             .map(function(r) {
-              return { nik: r.nik, fullName: r.fullName, shift: r.shiftObj.shiftId };
+              var obj = { nik: r.nik, fullName: r.fullName, shift: r.shiftObj.shiftId };
+              if (r.hasExplicitTarget && r.targetPhotos) obj.targetPhotos = r.targetPhotos;
+              return obj;
             });
           if (!payloadItems.length) {
             showToast('info', 'Tidak Ada Perubahan', 'Semua data sudah sama dengan database.');
@@ -2684,6 +2763,7 @@
                   shiftId: r.shiftObj.shiftId,
                   email: '',
                   requiredDays: 'MON,TUE,WED,THU,FRI',
+                  targetPhotos: r.hasExplicitTarget && r.targetPhotos ? r.targetPhotos : 1,
                   isActive: true
                 });
               } else if (r.action === 'UBAH') {
@@ -2692,6 +2772,9 @@
                     g.employeeId = r.nik;
                     g.fullName = r.fullName;
                     g.shiftId = r.shiftObj.shiftId;
+                    if (r.hasExplicitTarget && r.targetPhotos) {
+                      g.targetPhotos = r.targetPhotos;
+                    }
                   }
                 });
               }
@@ -2746,12 +2829,17 @@
       var rowsToExport = allGLs.map(function(g) {
         var s = shiftMap[g.shiftId];
         var sVal = s ? (String(s.shiftCode || '').toUpperCase() || s.shiftName) : 'BLUE';
-        return { NIK: normalizeNikClient(g.employeeId), NAMA: g.fullName, SHIFT: sVal };
+        return {
+          NIK: normalizeNikClient(g.employeeId),
+          NAMA: g.fullName,
+          SHIFT: sVal,
+          'TARGET FOTO': normalizeTargetPhotosClient(g.targetPhotos, 1)
+        };
       });
       if (!rowsToExport.length) {
         rowsToExport = [
-          { NIK: '00544', NAMA: 'Sutrisno', SHIFT: 'RED' },
-          { NIK: '04536', NAMA: 'M. Hendrawan', SHIFT: 'BLUE' }
+          { NIK: '00544', NAMA: 'Sutrisno', SHIFT: 'RED', 'TARGET FOTO': 3 },
+          { NIK: '04536', NAMA: 'M. Hendrawan', SHIFT: 'BLUE', 'TARGET FOTO': 3 }
         ];
       }
       exportExcel('Master_Group_Leader_NIK_NAMA_SHIFT', 'GroupLeader', rowsToExport);
@@ -2798,8 +2886,17 @@
             var nik = normalizeNikClient(normMap.NIK || normMap.EMPLOYEEID || normMap.IDKARYAWAN || normMap.NOINDUK || '');
             var fullName = String(normMap.NAMA || normMap.NAMAGROUPLEADER || normMap.NAMAGL || normMap.FULLNAME || normMap.NAME || '').trim();
             var rawShift = String(normMap.SHIFT || normMap.SHIFTREDBLUE || normMap.KODESHIFT || normMap.SHIFTNAME || '').trim();
+            var rawTarget = String(
+              normMap.TARGETFOTO !== undefined ? normMap.TARGETFOTO :
+              (normMap.TARGETPHOTOS !== undefined ? normMap.TARGETPHOTOS :
+              (normMap.TARGET !== undefined ? normMap.TARGET :
+              (normMap.JMLFOTO !== undefined ? normMap.JMLFOTO :
+              (normMap.JUMLAHFOTO !== undefined ? normMap.JUMLAHFOTO : ''))))
+            ).trim();
+            var hasExplicitTarget = rawTarget !== '';
+            var parsedTarget = hasExplicitTarget ? parseInt(rawTarget, 10) : null;
 
-            if (!nik && !fullName && !rawShift) continue;
+            if (!nik && !fullName && !rawShift && !rawTarget) continue;
 
             var shiftObj = resolveClientShift(rawShift, activeShifts);
             var rowNum = i + 2;
@@ -2815,6 +2912,9 @@
             } else if (!shiftObj) {
               action = 'ERROR';
               note = 'Shift tidak valid (gunakan RED atau BLUE)';
+            } else if (hasExplicitTarget && (isNaN(parsedTarget) || parsedTarget < 1)) {
+              action = 'ERROR';
+              note = 'Target Foto harus angka minimal 1';
             } else if (seenNiks[nik.toLowerCase()]) {
               action = 'ERROR';
               note = 'NIK duplikat di dalam file Excel';
@@ -2829,6 +2929,10 @@
                 if (String(cur.shiftId || '').trim() !== shiftObj.shiftId) {
                   var oldShift = shiftMap[cur.shiftId];
                   diffParts.push('Shift: ' + (oldShift ? oldShift.shiftCode : '-') + ' -> ' + shiftObj.shiftCode);
+                }
+                var curTarget = normalizeTargetPhotosClient(cur.targetPhotos, 1);
+                if (hasExplicitTarget && parsedTarget !== curTarget) {
+                  diffParts.push('Target: ' + curTarget + ' -> ' + parsedTarget + ' foto');
                 }
                 if (diffParts.length > 0 || normalizeNikClient(cur.employeeId) !== nik) {
                   action = 'UBAH';
@@ -2851,6 +2955,9 @@
               fullName: fullName,
               rawShift: rawShift,
               shiftObj: shiftObj,
+              rawTarget: rawTarget,
+              hasExplicitTarget: hasExplicitTarget,
+              targetPhotos: (!isNaN(parsedTarget) && parsedTarget >= 1) ? parsedTarget : null,
               action: action,
               note: note
             });
@@ -2890,10 +2997,11 @@
         return '<option value="' + esc(s.shiftId) + '"' + (gl && gl.shiftId === s.shiftId ? ' selected' : '') + '>' + esc(s.shiftCode) + ' — ' + esc(s.shiftName) + '</option>';
       }).join('') +
       '</select></div>' +
+      '<div><label class="mb-1 block text-xs text-slate-300">Target Foto per Hari *</label><input id="sglf-target" type="number" min="1" step="1" value="' + normalizeTargetPhotosClient(gl ? gl.targetPhotos : 1, 1) + '" placeholder="Contoh: 5" class="mes-input" required /><p class="mt-1 text-[11px] text-slate-400">Jumlah foto laporan produksi yang harus diupload per hari kerja.</p></div>' +
       '<div class="flex justify-end gap-2 pt-2"><button type="button" id="sglf-cancel" class="mes-btn mes-btn-secondary">Batal</button><button id="sglf-save" type="submit" class="mes-btn mes-btn-primary">Simpan Data GL</button></div>' +
       '</form>';
 
-    openModal(gl ? 'Edit Group Leader (' + normalizeNikClient(gl.employeeId) + ')' : 'Tambah Group Leader Baru', 'Data NIK (5 digit), Nama, dan Shift (RED / BLUE)', body);
+    openModal(gl ? 'Edit Group Leader (' + normalizeNikClient(gl.employeeId) + ')' : 'Tambah Group Leader Baru', 'Data NIK (5 digit), Nama, Shift (RED / BLUE), dan Target Foto', body);
     document.getElementById('sglf-cancel').onclick = closeModal;
     document.getElementById('sgl-form').onsubmit = function(e) {
       e.preventDefault();
@@ -2904,6 +3012,7 @@
         departmentId: gl ? gl.departmentId : defDept,
         areaId: gl ? gl.areaId : defArea,
         shiftId: document.getElementById('sglf-shift').value,
+        targetPhotos: normalizeTargetPhotosClient(document.getElementById('sglf-target').value, 1),
         email: gl ? gl.email : '',
         requiredDays: gl ? gl.requiredDays : 'MON,TUE,WED,THU,FRI',
         isActive: gl ? gl.isActive : true
