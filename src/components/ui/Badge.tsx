@@ -4,27 +4,20 @@ import React from "react";
 import type { ComplianceRating, ReportStatus } from "@/types/prms";
 
 export function StatusBadge({ status }: { status: ReportStatus }) {
+  const normalized: "DONE" | "PENDING" | "OFF" =
+    status === "LATE" ? "DONE" : status === "PARTIAL" ? "PENDING" : status;
+
   const config: Record<
-    ReportStatus,
+    "DONE" | "PENDING" | "OFF",
     { label: string; dot: string; cls: string }
   > = {
     DONE: {
-      label: "DONE",
+      label: "SUDAH UPLOAD",
       dot: "bg-emerald-400",
       cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
     },
-    LATE: {
-      label: "LATE",
-      dot: "bg-amber-400",
-      cls: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-    },
-    PARTIAL: {
-      label: "SEBAGIAN",
-      dot: "bg-amber-400",
-      cls: "border-amber-500/40 bg-amber-500/15 text-amber-300",
-    },
     PENDING: {
-      label: "PENDING",
+      label: "BELUM UPLOAD",
       dot: "bg-red-400",
       cls: "border-red-500/40 bg-red-500/15 text-red-300",
     },
@@ -35,7 +28,7 @@ export function StatusBadge({ status }: { status: ReportStatus }) {
     },
   };
 
-  const item = config[status] || config.PENDING;
+  const item = config[normalized] || config.PENDING;
   return (
     <span
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${item.cls}`}

@@ -5,7 +5,7 @@ export type ReportCategory =
   | "Safety/5S"
   | "Quality/Problem";
 
-export type ReportStatus = "DONE" | "LATE" | "PENDING" | "PARTIAL" | "OFF";
+export type ReportStatus = "DONE" | "PENDING" | "OFF" | "LATE" | "PARTIAL";
 
 export type ComplianceRating = "EXCELLENT" | "GOOD" | "WARNING" | "POOR";
 

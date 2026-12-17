@@ -42,7 +42,7 @@ import type {
   SessionUser,
 } from "@/types/prms";
 
-type MatrixFilterMode = "all" | "missed" | "late" | "perfect";
+type MatrixFilterMode = "all" | "missed" | "perfect";
 
 export function DashboardModule({
   user,
@@ -117,7 +117,6 @@ export function DashboardModule({
     return matrix.rows.filter((r) => {
       if (matrixShiftId && r.shiftId !== matrixShiftId) return false;
       if (matrixMode === "missed" && r.missedDays <= 0) return false;
-      if (matrixMode === "late" && r.lateDays <= 0) return false;
       if (
         matrixMode === "perfect" &&
         (r.requiredDays === 0 || r.missedDays > 0)
@@ -145,16 +144,14 @@ export function DashboardModule({
       matrix.days.forEach((dm, i) => {
         const colName = `${dm.num < 10 ? `0${dm.num}` : dm.num} (${dm.day})`;
         const c = r.cells?.[i] || { s: "F" as const };
-        if (c.s === "D") obj[colName] = `UPLOAD (${c.p || 0})`;
-        else if (c.s === "L") obj[colName] = `TERLAMBAT (${c.p || 0})`;
-        else if (c.s === "P") obj[colName] = "PARSIAL (0)";
-        else if (c.s === "X") obj[colName] = "TIDAK UPLOAD";
+        if (c.s === "D" || c.s === "L") obj[colName] = `SUDAH UPLOAD (${c.p || 0})`;
+        else if (c.s === "X" || c.s === "P") obj[colName] = "BELUM UPLOAD";
         else if (c.s === "O") obj[colName] = "LIBUR";
         else obj[colName] = "-";
       });
       obj["Total Upload"] = r.uploadedDays;
       obj["Hari Wajib"] = r.requiredDays;
-      obj["Tidak Upload"] = r.missedDays;
+      obj["Belum Upload"] = r.missedDays;
       obj["Kepatuhan (%)"] = r.compliancePct;
       return obj;
     });
@@ -210,14 +207,14 @@ export function DashboardModule({
       value: summary.uploadedToday,
       icon: CheckCircle2,
       accent: "text-emerald-400 bg-emerald-500/15",
-      sub: `${summary.lateOrPartialToday} terlambat/parsial`,
+      sub: "Status Hijau (Selesai)",
     },
     {
       label: "Belum Upload Hari Ini",
       value: summary.pendingToday,
       icon: AlertCircle,
       accent: "text-red-400 bg-red-500/15",
-      sub: "Status PENDING",
+      sub: "Status Silang Merah",
     },
     {
       label: "Total Foto Hari Ini",
@@ -453,8 +450,9 @@ export function DashboardModule({
               Kepatuhan Upload Gambar Laporan Produksi per Tanggal (1 Bulan)
             </h3>
             <p className="mt-0.5 text-xs text-slate-400">
-              Ketahuan langsung siapa yang upload dan siapa yang tidak upload per
-              tanggal. Klik sel hijau/kuning untuk melihat foto laporan.
+              Ketahuan langsung siapa yang sudah upload (Hijau) dan siapa yang
+              belum upload (Silang Merah) per tanggal. Klik sel hijau untuk
+              melihat foto laporan.
             </p>
           </div>
           <button
@@ -512,8 +510,7 @@ export function DashboardModule({
               className="mes-input py-1.5 text-xs"
             >
               <option value="all">Semua Group Leader</option>
-              <option value="missed">Pernah Tidak Upload</option>
-              <option value="late">Ada Upload Terlambat</option>
+              <option value="missed">Ada Belum Upload</option>
               <option value="perfect">100% Patuh Upload</option>
             </select>
           </div>
@@ -536,15 +533,11 @@ export function DashboardModule({
           <div className="flex flex-wrap items-center gap-3 text-slate-300">
             <span className="inline-flex items-center gap-1.5">
               <span className="mx-cell mx-done h-5 w-5 text-[10px]">2</span>
-              Upload Tepat Waktu (jml foto)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="mx-cell mx-late h-5 w-5 text-[10px]">1</span>
-              Upload Terlambat
+              Sudah Upload (jml foto)
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="mx-cell mx-miss h-5 w-5 text-[10px]">✕</span>
-              Tidak Upload
+              Belum Upload
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="mx-cell mx-off h-5 w-5 text-[10px]">-</span>
@@ -562,7 +555,7 @@ export function DashboardModule({
                 Total GL: {totalGlCount}
               </span>
               <span className="rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-red-300">
-                Ada Tidak Upload: {missedGlCount} GL
+                Belum Upload: {missedGlCount} GL
               </span>
               <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                 100% Patuh: {perfectGlCount} GL
@@ -609,7 +602,7 @@ export function DashboardModule({
                     );
                   })}
                   <th className="px-2.5 text-[10px]">Upload</th>
-                  <th className="px-2.5 text-[10px]">Tidak</th>
+                  <th className="px-2.5 text-[10px]">Belum</th>
                   <th className="px-2.5 text-[10px]">Patuh</th>
                 </tr>
               </thead>
@@ -629,7 +622,7 @@ export function DashboardModule({
                       r.compliancePct >= 95
                         ? "text-emerald-400"
                         : r.compliancePct >= 80
-                          ? "text-amber-300"
+                          ? "text-blue-300"
                           : "text-red-400";
                     return (
                       <tr key={r.glId}>
@@ -655,22 +648,14 @@ export function DashboardModule({
                           let txt = "·";
                           let statusText = "Belum Berjalan";
 
-                          if (cell.s === "D") {
+                          if (cell.s === "D" || cell.s === "L") {
                             cls = "mx-done";
                             txt = cell.p ? String(cell.p) : "✓";
                             statusText = `Sudah Upload (${cell.p || 0} foto${cell.t ? `, jam ${cell.t}` : ""})`;
-                          } else if (cell.s === "L") {
-                            cls = "mx-late";
-                            txt = cell.p ? String(cell.p) : "!";
-                            statusText = `Upload Terlambat (${cell.p || 0} foto${cell.t ? `, jam ${cell.t}` : ""})`;
-                          } else if (cell.s === "P") {
-                            cls = "mx-late";
-                            txt = "!";
-                            statusText = "Laporan Parsial (0 foto)";
-                          } else if (cell.s === "X") {
+                          } else if (cell.s === "X" || cell.s === "P") {
                             cls = "mx-miss";
                             txt = "✕";
-                            statusText = "TIDAK UPLOAD";
+                            statusText = "Belum Upload";
                           } else if (cell.s === "O") {
                             cls = "mx-off";
                             txt = "-";
@@ -758,13 +743,7 @@ export function DashboardModule({
                     return (
                       <td
                         key={dMeta.d}
-                        className={
-                          allOk
-                            ? "text-emerald-400"
-                            : colUploaded === 0
-                              ? "text-red-400"
-                              : "text-amber-300"
-                        }
+                        className={allOk ? "text-emerald-400" : "text-red-400"}
                       >
                         {colUploaded}/{colRequired}
                       </td>
@@ -788,8 +767,7 @@ export function DashboardModule({
               Status Monitoring Group Leader
             </h3>
             <p className="text-xs text-slate-400">
-              Hijau = Sudah Upload • Kuning = Terlambat/Sebagian • Merah = Belum
-              Upload
+              Hijau = Sudah Upload • Silang Merah = Belum Upload
             </p>
           </div>
         </div>

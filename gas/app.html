@@ -10,7 +10,7 @@
     glId: ''
   };
 
-  var STORAGE_PREFIX = 'prms_swr_v4_';
+  var STORAGE_PREFIX = 'prms_swr_v5_';
   var IMG_CACHE_NAME = 'prms-img-v2';
   var MAX_IMAGE_BYTES = 1 * 1024 * 1024;
   var STALE_MS = 30000;
@@ -339,7 +339,7 @@
                   reportDate: rep.reportDate,
                   category: rep.category,
                   description: rep.description,
-                  status: rep.status,
+                  status: rep.photoCount > 0 ? 'DONE' : 'PENDING',
                   photoCount: rep.photoCount,
                   createdAt: rep.createdAt,
                   uploadedAt: rep.uploadedAt
@@ -581,14 +581,13 @@
   }
 
   function statusBadgeHtml(status) {
+    var normalized = status === 'LATE' ? 'DONE' : (status === 'PARTIAL' ? 'PENDING' : status);
     var map = {
-      DONE: { cls: 'badge-done', dot: 'bg-emerald-400', label: 'DONE' },
-      LATE: { cls: 'badge-late', dot: 'bg-amber-400', label: 'LATE' },
-      PARTIAL: { cls: 'badge-late', dot: 'bg-amber-400', label: 'SEBAGIAN' },
-      PENDING: { cls: 'badge-pending', dot: 'bg-red-400', label: 'PENDING' },
+      DONE: { cls: 'badge-done', dot: 'bg-emerald-400', label: 'SUDAH UPLOAD' },
+      PENDING: { cls: 'badge-pending', dot: 'bg-red-400', label: 'BELUM UPLOAD' },
       OFF: { cls: 'badge-off', dot: 'bg-slate-400', label: 'LIBUR / OFF' }
     };
-    var cfg = map[status] || map.PENDING;
+    var cfg = map[normalized] || map.PENDING;
     return '<span class="badge-pill ' + cfg.cls + '"><span class="h-1.5 w-1.5 rounded-full ' + cfg.dot + '"></span>' + cfg.label + '</span>';
   }
 
@@ -990,7 +989,6 @@
     return rows.filter(function(r) {
       if (shiftFilter && r.shiftId !== shiftFilter) return false;
       if (modeFilter === 'missed' && !(r.missedDays > 0)) return false;
-      if (modeFilter === 'late' && !(r.lateDays > 0)) return false;
       if (modeFilter === 'perfect' && !(r.requiredDays > 0 && r.missedDays === 0)) return false;
       if (q) {
         var hay = (String(r.glName || '') + ' ' + normalizeNikClient(r.employeeId) + ' ' + String(r.areaName || '')).toLowerCase();
@@ -1016,7 +1014,7 @@
 
     var summaryHtml =
       '<span class="badge-pill badge-good">Total GL: ' + totalGlCount + '</span>' +
-      '<span class="badge-pill badge-pending">Ada Tidak Upload: ' + missedGlCount + ' GL</span>' +
+      '<span class="badge-pill badge-pending">Belum Upload: ' + missedGlCount + ' GL</span>' +
       '<span class="badge-pill badge-done">100% Patuh: ' + perfectGlCount + ' GL</span>' +
       '<span class="badge-pill badge-off">Ditampilkan: ' + filteredRows.length + ' GL</span>';
 
@@ -1034,7 +1032,7 @@
     }
 
     tHtml += '<th class="px-2.5 text-[10px]">Upload</th>' +
-      '<th class="px-2.5 text-[10px]">Tidak</th>' +
+      '<th class="px-2.5 text-[10px]">Belum</th>' +
       '<th class="px-2.5 text-[10px]">Patuh</th></tr></thead><tbody>';
 
     if (!filteredRows.length) {
@@ -1042,7 +1040,7 @@
     } else {
       for (var i = 0; i < filteredRows.length; i++) {
         var r = filteredRows[i];
-        var pctCls = r.compliancePct >= 95 ? 'text-emerald-400' : (r.compliancePct >= 80 ? 'text-amber-300' : 'text-red-400');
+        var pctCls = r.compliancePct >= 95 ? 'text-emerald-400' : (r.compliancePct >= 80 ? 'text-blue-300' : 'text-red-400');
         tHtml += '<tr>' +
           '<td class="matrix-sticky-col">' +
           '<div class="truncate font-semibold text-white text-xs" title="' + esc(r.glName) + '">' + esc(r.glName) + '</div>' +
@@ -1058,22 +1056,14 @@
           var txt = '&middot;';
           var statusText = 'Belum Berjalan';
 
-          if (cell.s === 'D') {
+          if (cell.s === 'D' || cell.s === 'L') {
             cls = 'mx-done';
             txt = cell.p ? String(cell.p) : '&#10003;';
             statusText = 'Sudah Upload (' + (cell.p || 0) + ' foto' + (cell.t ? ', jam ' + cell.t : '') + ')';
-          } else if (cell.s === 'L') {
-            cls = 'mx-late';
-            txt = cell.p ? String(cell.p) : '!';
-            statusText = 'Upload Terlambat (' + (cell.p || 0) + ' foto' + (cell.t ? ', jam ' + cell.t : '') + ')';
-          } else if (cell.s === 'P') {
-            cls = 'mx-late';
-            txt = '!';
-            statusText = 'Laporan Parsial (0 foto)';
-          } else if (cell.s === 'X') {
+          } else if (cell.s === 'X' || cell.s === 'P') {
             cls = 'mx-miss';
             txt = '&#10005;';
-            statusText = 'TIDAK UPLOAD';
+            statusText = 'Belum Upload';
           } else if (cell.s === 'O') {
             cls = 'mx-off';
             txt = '-';
@@ -1116,7 +1106,7 @@
         tHtml += '<td class="text-slate-500">-</td>';
       } else {
         var allOk = colUploaded >= colRequired && colRequired > 0;
-        tHtml += '<td class="' + (allOk ? 'text-emerald-400' : (colUploaded === 0 ? 'text-red-400' : 'text-amber-300')) + '">' + colUploaded + '/' + colRequired + '</td>';
+        tHtml += '<td class="' + (allOk ? 'text-emerald-400' : 'text-red-400') + '">' + colUploaded + '/' + colRequired + '</td>';
       }
     }
     tHtml += '<td colspan="3" class="px-2 text-right text-slate-400">Bulan ' + esc(matrix.month) + '</td></tr></tfoot></table>';
@@ -1139,16 +1129,14 @@
         var dm = days[i];
         var colName = (dm.num < 10 ? '0' + dm.num : String(dm.num)) + ' (' + dm.day + ')';
         var c = (r.cells && r.cells[i]) ? r.cells[i] : { s: 'F' };
-        if (c.s === 'D') obj[colName] = 'UPLOAD (' + (c.p || 0) + ')';
-        else if (c.s === 'L') obj[colName] = 'TERLAMBAT (' + (c.p || 0) + ')';
-        else if (c.s === 'P') obj[colName] = 'PARSIAL (0)';
-        else if (c.s === 'X') obj[colName] = 'TIDAK UPLOAD';
+        if (c.s === 'D' || c.s === 'L') obj[colName] = 'SUDAH UPLOAD (' + (c.p || 0) + ')';
+        else if (c.s === 'X' || c.s === 'P') obj[colName] = 'BELUM UPLOAD';
         else if (c.s === 'O') obj[colName] = 'LIBUR';
         else obj[colName] = '-';
       }
       obj['Total Upload'] = r.uploadedDays;
       obj['Hari Wajib'] = r.requiredDays;
-      obj['Tidak Upload'] = r.missedDays;
+      obj['Belum Upload'] = r.missedDays;
       obj['Kepatuhan (%)'] = r.compliancePct;
       return obj;
     });
@@ -1168,8 +1156,8 @@
 
     var cards = [
       { label: 'Total Group Leader', val: s.totalGroupLeaders, sub: 'GL aktif terjadwal', cls: 'text-blue-400' },
-      { label: 'Sudah Upload Hari Ini', val: s.uploadedToday, sub: s.lateOrPartialToday + ' terlambat/parsial', cls: 'text-emerald-400' },
-      { label: 'Belum Upload Hari Ini', val: s.pendingToday, sub: 'Status PENDING', cls: 'text-red-400' },
+      { label: 'Sudah Upload Hari Ini', val: s.uploadedToday, sub: 'Status Hijau (Selesai)', cls: 'text-emerald-400' },
+      { label: 'Belum Upload Hari Ini', val: s.pendingToday, sub: 'Status Silang Merah', cls: 'text-red-400' },
       { label: 'Total Foto Hari Ini', val: s.photosToday, sub: 'Tersimpan di Data Base', cls: 'text-cyan-400' },
       { label: 'Compliance Hari Ini', val: s.dailyCompliancePct + '%', sub: 'Tanggal ' + data.targetDate, cls: 'text-emerald-400' },
       { label: 'Rata-Rata Bulanan', val: s.monthlyAverageCompliancePct + '%', sub: 'Berbasis hari kerja', cls: 'text-blue-400' }
@@ -1214,7 +1202,7 @@
     html += '<div class="flex flex-wrap items-start justify-between gap-3">' +
       '<div>' +
       '<h3 class="font-display text-base font-semibold text-white">Kepatuhan Upload Gambar Laporan Produksi per Tanggal (1 Bulan)</h3>' +
-      '<p class="mt-0.5 text-xs text-slate-400">Ketahuan langsung siapa yang upload dan siapa yang tidak upload per tanggal. Klik sel hijau/kuning untuk melihat foto laporan.</p>' +
+      '<p class="mt-0.5 text-xs text-slate-400">Ketahuan langsung siapa yang sudah upload (Hijau) dan siapa yang belum upload (Silang Merah) per tanggal. Klik sel hijau untuk melihat foto laporan.</p>' +
       '</div>' +
       '<button id="dash-mx-xlsx" type="button" class="mes-btn mes-btn-emerald py-1.5 px-3 text-xs">Export Excel Matriks</button>' +
       '</div>';
@@ -1227,8 +1215,7 @@
       }).join('') + '</select></div>' +
       '<div><label class="mb-1 block text-[11px] text-slate-400">Filter Kepatuhan</label><select id="dash-mx-mode" class="mes-input py-1.5 text-xs">' +
       '<option value="all"' + (mxState.filterMode === 'all' ? ' selected' : '') + '>Semua Group Leader</option>' +
-      '<option value="missed"' + (mxState.filterMode === 'missed' ? ' selected' : '') + '>Pernah Tidak Upload</option>' +
-      '<option value="late"' + (mxState.filterMode === 'late' ? ' selected' : '') + '>Ada Upload Terlambat</option>' +
+      '<option value="missed"' + (mxState.filterMode === 'missed' ? ' selected' : '') + '>Ada Belum Upload</option>' +
       '<option value="perfect"' + (mxState.filterMode === 'perfect' ? ' selected' : '') + '>100% Patuh Upload</option>' +
       '</select></div>' +
       '<div><label class="mb-1 block text-[11px] text-slate-400">Cari Nama / NIK GL</label><input id="dash-mx-search" type="search" value="' + esc(mxState.search) + '" placeholder="Ketik nama atau NIK..." class="mes-input py-1.5 text-xs" /></div>' +
@@ -1236,9 +1223,8 @@
 
     html += '<div class="flex flex-wrap items-center justify-between gap-3 border-y border-[#1e2d4a] py-2.5 text-[11px]">' +
       '<div class="flex flex-wrap items-center gap-3 text-slate-300">' +
-      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-done" style="width:20px;height:20px;font-size:10px;">2</span> Upload Tepat Waktu (jml foto)</span>' +
-      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-late" style="width:20px;height:20px;font-size:10px;">1</span> Upload Terlambat</span>' +
-      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-miss" style="width:20px;height:20px;font-size:10px;">&#10005;</span> Tidak Upload</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-done" style="width:20px;height:20px;font-size:10px;">2</span> Sudah Upload (jml foto)</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-miss" style="width:20px;height:20px;font-size:10px;">&#10005;</span> Belum Upload</span>' +
       '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-off" style="width:20px;height:20px;font-size:10px;">-</span> Libur / Off</span>' +
       '<span class="inline-flex items-center gap-1.5"><span class="mx-cell mx-future" style="width:20px;height:20px;font-size:10px;">&middot;</span> Belum Berjalan</span>' +
       '</div>' +
@@ -1250,7 +1236,7 @@
 
     // Status Table
     html += '<div class="mes-card p-5"><div class="mb-4"><h3 class="font-display text-base font-semibold text-white">Status Monitoring Group Leader</h3>' +
-      '<p class="text-xs text-slate-400">Hijau = Sudah Upload &bull; Kuning = Terlambat/Sebagian &bull; Merah = Belum Upload</p></div>';
+      '<p class="text-xs text-slate-400">Hijau = Sudah Upload &bull; Silang Merah = Belum Upload</p></div>';
     html += '<div class="mes-table-wrap"><table class="mes-table"><thead><tr>' +
       '<th>No.</th><th>Group Leader</th><th>Department / Area</th><th>Tanggal</th><th>Upload Status</th><th>Jumlah Foto</th><th>Upload Time</th><th class="text-right">Action</th>' +
       '</tr></thead><tbody>';
@@ -1955,10 +1941,9 @@
     }
     html += '<div><label class="mb-1 block text-[11px] text-slate-400">Status</label><select id="mon-status" class="mes-input py-1.5 text-xs">' +
       '<option value="">Semua Status</option>' +
-      '<option value="DONE"' + (ms.status === 'DONE' ? ' selected' : '') + '>DONE</option>' +
-      '<option value="LATE"' + (ms.status === 'LATE' ? ' selected' : '') + '>LATE</option>' +
-      '<option value="PENDING"' + (ms.status === 'PENDING' ? ' selected' : '') + '>PENDING</option>' +
-      '<option value="OFF"' + (ms.status === 'OFF' ? ' selected' : '') + '>LIBUR / OFF</option>' +
+      '<option value="DONE"' + (ms.status === 'DONE' ? ' selected' : '') + '>Hijau (Sudah Upload)</option>' +
+      '<option value="PENDING"' + (ms.status === 'PENDING' ? ' selected' : '') + '>Merah (Belum Upload)</option>' +
+      '<option value="OFF"' + (ms.status === 'OFF' ? ' selected' : '') + '>Libur / Off</option>' +
       '</select></div></div></div>';
 
     // Calendar + Table
@@ -2316,12 +2301,12 @@
       '<div class="mes-card p-5"><h3 class="font-display text-sm font-semibold text-white">Daily Compliance Trend (30 Hari)</h3><div class="mt-4 h-64"><canvas id="chart-comp-line"></canvas></div></div></div>';
 
     html += '<div class="mes-card p-5"><h3 class="mb-3 font-display text-base font-semibold text-white">Ranking Compliance Group Leader</h3>' +
-      '<div class="mes-table-wrap"><table class="mes-table"><thead><tr><th>Rank</th><th>Group Leader</th><th>Area / Shift</th><th>Wajib</th><th>Upload</th><th>Terlambat</th><th>Compliance</th><th>Indikator</th></tr></thead><tbody>';
+      '<div class="mes-table-wrap"><table class="mes-table"><thead><tr><th>Rank</th><th>Group Leader</th><th>Area / Shift</th><th>Wajib</th><th>Upload</th><th>Belum Upload</th><th>Compliance</th><th>Indikator</th></tr></thead><tbody>';
     data.rankings.forEach(function(r) {
       html += '<tr><td class="font-bold text-blue-400">#' + r.rank + '</td>' +
         '<td><div class="font-semibold text-white">' + esc(r.glName) + '</div><div class="text-[11px] text-slate-400">' + esc(normalizeNikClient(r.employeeId)) + '</div></td>' +
         '<td><div>' + esc(r.areaName) + '</div><div class="mt-0.5">' + shiftBadgeHtml(r.shiftName) + '</div></td>' +
-        '<td>' + r.requiredDays + ' hari</td><td class="font-semibold text-emerald-400">' + r.uploadedDays + ' hari</td><td class="text-amber-300">' + r.lateDays + ' hari</td>' +
+        '<td>' + r.requiredDays + ' hari</td><td class="font-semibold text-emerald-400">' + r.uploadedDays + ' hari</td><td class="font-semibold ' + (r.missedDays > 0 ? 'text-red-400' : 'text-slate-400') + '">' + r.missedDays + ' hari</td>' +
         '<td class="font-display font-bold text-white">' + Number(r.compliancePct).toFixed(2) + '%</td><td>' + ratingBadgeHtml(r.rating) + '</td></tr>';
     });
     html += '</tbody></table></div></div></div>';
@@ -2335,12 +2320,12 @@
     }
     document.getElementById('comp-xlsx').onclick = function() {
       exportExcel('PRMS_Compliance_' + cs.month, 'Compliance', data.rankings.map(function(r) {
-        return { Rank: r.rank, GL: r.glName, Area: r.areaName, Wajib: r.requiredDays, Upload: r.uploadedDays, Late: r.lateDays, 'Compliance %': r.compliancePct, Indikator: r.rating };
+        return { Rank: r.rank, GL: r.glName, Area: r.areaName, Wajib: r.requiredDays, Upload: r.uploadedDays, 'Belum Upload': r.missedDays, 'Compliance %': r.compliancePct, Indikator: r.rating };
       }));
     };
     document.getElementById('comp-pdf').onclick = function() {
-      exportPdf('PRMS_Compliance_' + cs.month, 'Compliance Analytics ' + cs.month, ['Rank', 'GL', 'Area', 'Wajib', 'Upload', 'Late', 'Compliance %', 'Indikator'],
-        data.rankings.map(function(r) { return [r.rank, r.glName, r.areaName, r.requiredDays, r.uploadedDays, r.lateDays, r.compliancePct + '%', r.rating]; })
+      exportPdf('PRMS_Compliance_' + cs.month, 'Compliance Analytics ' + cs.month, ['Rank', 'GL', 'Area', 'Wajib', 'Upload', 'Belum Upload', 'Compliance %', 'Indikator'],
+        data.rankings.map(function(r) { return [r.rank, r.glName, r.areaName, r.requiredDays, r.uploadedDays, r.missedDays, r.compliancePct + '%', r.rating]; })
       );
     };
 

@@ -306,10 +306,9 @@ export function ReportMonitoringModule({
               className="mes-input py-2 text-xs"
             >
               <option value="">Semua Status</option>
-              <option value="DONE">DONE (Sudah Upload)</option>
-              <option value="LATE">LATE (Terlambat)</option>
-              <option value="PENDING">PENDING (Belum Upload)</option>
-              <option value="OFF">LIBUR / OFF</option>
+              <option value="DONE">Hijau (Sudah Upload)</option>
+              <option value="PENDING">Merah (Belum Upload)</option>
+              <option value="OFF">Libur / Off</option>
             </select>
           </div>
         </div>

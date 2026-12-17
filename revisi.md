@@ -1,3 +1,3 @@
 # DRAFT REVISI (SUDAH DITERAPKAN)
 
-Revisi v2.18 (penghapusan kotak panduan *"Lupa Akun atau Password?"* di `src/components/LoginView.tsx` & `gas/index.html`, serta penggantian label/pesan antarmuka `Google Sheets` menjadi `Data Base` di `src/components/LoginView.tsx`, `src/components/modules/ReportMonitoringModule.tsx`, dan `gas/code.gs`) telah diterapkan dan disinkronkan ke Zona Bawah `prd.md`.
+Revisi v2.19 (penyederhanaan tanda status upload menjadi 2 status utama: **Hijau = Sudah Upload** & **Silang Merah = Belum Upload**, penghapusan seluruh tanda/filter/badge **Kuning / Terlambat**, serta menjaga hari `Libur / Off (-)` dan `Belum Berjalan (·)` tetap netral) telah diterapkan di `gas/` dan `src/` serta disinkronkan ke Zona Bawah `prd.md`.

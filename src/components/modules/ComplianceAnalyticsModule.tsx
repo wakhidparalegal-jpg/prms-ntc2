@@ -91,7 +91,7 @@ export function ComplianceAnalyticsModule({
         Shift: r.shiftName,
         "Hari Wajib": r.requiredDays,
         "Hari Upload": r.uploadedDays,
-        "Hari Terlambat": r.lateDays,
+        "Belum Upload": r.missedDays,
         "Compliance (%)": r.compliancePct,
         Indikator: r.rating,
       }))
@@ -105,14 +105,14 @@ export function ComplianceAnalyticsModule({
       `PRMS_Compliance_${month}`,
       "Compliance Analytics Report",
       `Periode: ${data.period.startDate} s/d ${data.period.endDate}`,
-      ["Rank", "GL", "Area", "Wajib", "Upload", "Late", "Compliance %", "Indikator"],
+      ["Rank", "GL", "Area", "Wajib", "Upload", "Belum Upload", "Compliance %", "Indikator"],
       data.rankings.map((r) => [
         r.rank,
         r.glName,
         r.areaName,
         r.requiredDays,
         r.uploadedDays,
-        r.lateDays,
+        r.missedDays,
         `${r.compliancePct}%`,
         r.rating,
       ])
@@ -346,7 +346,7 @@ export function ComplianceAnalyticsModule({
                     <th>Area / Shift</th>
                     <th>Hari Wajib</th>
                     <th>Hari Upload</th>
-                    <th>Terlambat</th>
+                    <th>Belum Upload</th>
                     <th>Compliance (%)</th>
                     <th>Indikator</th>
                   </tr>
@@ -371,7 +371,13 @@ export function ComplianceAnalyticsModule({
                       <td className="font-semibold text-emerald-400">
                         {r.uploadedDays} hari
                       </td>
-                      <td className="text-amber-300">{r.lateDays} hari</td>
+                      <td
+                        className={`font-semibold ${
+                          r.missedDays > 0 ? "text-red-400" : "text-slate-400"
+                        }`}
+                      >
+                        {r.missedDays} hari
+                      </td>
                       <td className="font-display text-sm font-bold text-white">
                         {r.compliancePct.toFixed(2)}%
                       </td>

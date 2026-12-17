@@ -107,8 +107,8 @@ function bumpDataVersion_() {
 
 function getServerCached_(key) {
   try {
-    var fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     var raw = CacheService.getScriptCache().get(fullKey);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
@@ -120,8 +120,8 @@ function setServerCached_(key, obj, ttlSec) {
   try {
     var json = JSON.stringify(obj);
     if (!json || json.length > 90000) return;
-    var fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V4_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     CacheService.getScriptCache().put(fullKey, json, ttlSec || 120);
   } catch (e) {}
 }
@@ -758,8 +758,6 @@ function handleGetDashboardData_(payload, actor) {
 
     var totalPhotosGL = 0;
     var latestUploadTime = '';
-    var hasLate = false;
-    var hasDone = false;
     var primaryReportId = '';
 
     for (var rIdx = 0; rIdx < glReps.length; rIdx++) {
@@ -767,45 +765,30 @@ function handleGetDashboardData_(payload, actor) {
       totalPhotosGL += rItem.photoCount;
       if (!primaryReportId) primaryReportId = rItem.reportId;
       if (rItem.uploadedAt > latestUploadTime) latestUploadTime = rItem.uploadedAt;
-      if (rItem.status === 'LATE') hasLate = true;
-      if (rItem.status === 'DONE') hasDone = true;
     }
 
     var uiStatus = 'PENDING';
     var indicator = 'RED';
 
     if (glReps.length > 0 && totalPhotosGL > 0) {
-      if (hasLate && !hasDone) {
-        uiStatus = 'LATE';
-        indicator = 'YELLOW';
-        lateOrPartialCount++;
-      } else {
-        uiStatus = 'DONE';
-        indicator = 'GREEN';
-      }
+      uiStatus = 'DONE';
+      indicator = 'GREEN';
       uploadedCount++;
       if (isWorking) requiredTodayCount++;
-    } else if (glReps.length > 0 && totalPhotosGL === 0) {
-      uiStatus = 'PARTIAL';
-      indicator = 'YELLOW';
-      lateOrPartialCount++;
-      if (isWorking) requiredTodayCount++;
+    } else if (!isWorking) {
+      uiStatus = 'OFF';
+      indicator = 'GRAY';
     } else {
-      if (!isWorking) {
-        uiStatus = 'OFF';
-        indicator = 'GRAY';
-      } else {
-        uiStatus = 'PENDING';
-        indicator = 'RED';
-        pendingCount++;
-        requiredTodayCount++;
+      uiStatus = 'PENDING';
+      indicator = 'RED';
+      pendingCount++;
+      requiredTodayCount++;
 
-        // Otomatis picu notifikasi jika tanggal hari ini dan sudah melewati deadline shift
-        if (targetDate === todayStr && shift) {
-          var effDeadline = getEffectiveDeadline_(targetDate, gl.glId, shift, customSchedMap);
-          if (isPastTime_(nowTimeStr, effDeadline)) {
-            ensurePendingNotification_(gl, shift, targetDate, effDeadline);
-          }
+      // Otomatis picu notifikasi jika tanggal hari ini dan sudah melewati deadline shift
+      if (targetDate === todayStr && shift) {
+        var effDeadline = getEffectiveDeadline_(targetDate, gl.glId, shift, customSchedMap);
+        if (isPastTime_(nowTimeStr, effDeadline)) {
+          ensurePendingNotification_(gl, shift, targetDate, effDeadline);
         }
       }
     }
@@ -965,20 +948,10 @@ function handleCreateOrAppendReport_(payload, actor) {
     return { ok: false, error: 'Master Shift tidak ditemukan.' };
   }
 
-  var schedules = mapSchedules_(readRowsByName_('ReportSchedules'));
-  var customSchedMap = buildCustomScheduleMap_(schedules);
-  var effDeadline = getEffectiveDeadline_(reportDate, glId, shift, customSchedMap);
-  var nowTime = nowTimeHHMM_();
-  var todayStr = nowDateStr_();
   var nowStr = nowDateTimeStr_();
 
-  // Evaluasi status tepat waktu atau terlambat
+  // Status upload hanya 2 hasil: DONE (Sudah Upload) atau PENDING (Belum Upload)
   var evaluatedStatus = 'DONE';
-  if (reportDate < todayStr) {
-    evaluatedStatus = 'LATE';
-  } else if (reportDate === todayStr && isPastTime_(nowTime, effDeadline)) {
-    evaluatedStatus = 'LATE';
-  }
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -1002,6 +975,7 @@ function handleCreateOrAppendReport_(payload, actor) {
           : (existingDesc + ' | [Susulan] ' + description);
         var rowNum = i + 2;
         sheet.getRange(rowNum, COL_REPORT.DESCRIPTION + 1).setValue(updatedDesc);
+        sheet.getRange(rowNum, COL_REPORT.STATUS + 1).setValue('DONE');
         sheet.getRange(rowNum, COL_REPORT.UPLOADED_AT + 1).setValue(nowStr);
         sheet.getRange(rowNum, COL_REPORT.UPDATED_BY + 1).setValue(actor.userId);
         SpreadsheetApp.flush();
@@ -1013,7 +987,7 @@ function handleCreateOrAppendReport_(payload, actor) {
           ok: true,
           isFollowUp: true,
           reportId: existingReportId,
-          status: r[COL_REPORT.STATUS]
+          status: 'DONE'
         };
       }
     }
@@ -1271,23 +1245,17 @@ function handleGetMonitoringData_(payload, actor) {
     var latestUploadedAt = '';
     var categories = [];
     var reportIds = [];
-    var hasDone = false;
-    var hasLate = false;
 
     for (var j = 0; j < glReps.length; j++) {
       photoCount += glReps[j].photoCount;
       reportIds.push(glReps[j].reportId);
       if (categories.indexOf(glReps[j].category) === -1) categories.push(glReps[j].category);
       if (glReps[j].uploadedAt > latestUploadedAt) latestUploadedAt = glReps[j].uploadedAt;
-      if (glReps[j].status === 'DONE') hasDone = true;
-      if (glReps[j].status === 'LATE') hasLate = true;
     }
 
     var status = 'PENDING';
     if (glReps.length > 0 && photoCount > 0) {
-      status = (hasLate && !hasDone) ? 'LATE' : 'DONE';
-    } else if (glReps.length > 0) {
-      status = 'PARTIAL';
+      status = 'DONE';
     } else if (!isWorking) {
       status = 'OFF';
     }
@@ -1373,7 +1341,7 @@ function handleGetReportDetail_(payload, actor) {
       reportDate: found.reportDate,
       category: found.category,
       description: found.description,
-      status: found.status,
+      status: found.photoCount > 0 ? 'DONE' : 'PENDING',
       photoCount: found.photoCount,
       createdAt: found.createdAt,
       uploadedAt: found.uploadedAt
@@ -1598,7 +1566,7 @@ function handleGetReportHistory_(payload, actor) {
       reportDate: rep.reportDate,
       category: rep.category,
       description: rep.description,
-      status: rep.status,
+      status: rep.photoCount > 0 ? 'DONE' : 'PENDING',
       photoCount: rep.photoCount,
       createdAt: rep.createdAt,
       uploadedAt: rep.uploadedAt,
@@ -1743,9 +1711,6 @@ function computeComplianceRange_(startDate, endDate, gls, reports, schedules, sh
         reqCount++;
         if (glDates[dStr]) {
           upCount++;
-          if (glDates[dStr].hasLate && !glDates[dStr].hasDone) {
-            lateCount++;
-          }
         }
       }
     }
@@ -2837,23 +2802,9 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
         pCount = info.photoCount;
         uTime = info.latestTime;
         rId = info.primaryReportId;
-        if (info.hasLate && !info.hasDone) {
-          sCode = 'L';
-          lateDays++;
-          dailyTotals[k].l++;
-        } else {
-          sCode = 'D';
-        }
+        sCode = 'D';
         uploadedDays++;
         dailyTotals[k].u++;
-        if (isWork) {
-          requiredDays++;
-          dailyTotals[k].q++;
-        }
-      } else if (info && info.hasAnyReport && info.photoCount === 0) {
-        sCode = 'P';
-        rId = info.primaryReportId;
-        dailyTotals[k].l++;
         if (isWork) {
           requiredDays++;
           dailyTotals[k].q++;
@@ -2864,6 +2815,7 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
         sCode = 'F';
       } else {
         sCode = 'X';
+        if (info && info.primaryReportId) rId = info.primaryReportId;
         requiredDays++;
         missedDays++;
         dailyTotals[k].q++;
