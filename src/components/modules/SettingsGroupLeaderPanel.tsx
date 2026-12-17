@@ -409,7 +409,7 @@ export function SettingsGroupLeaderPanel({
           email: editing ? editing.email : "",
           requiredDays: editing
             ? editing.requiredDays
-            : "MON,TUE,WED,THU,FRI,SAT",
+            : "MON,TUE,WED,THU,FRI",
           isActive: editing ? editing.isActive : true,
         },
       });

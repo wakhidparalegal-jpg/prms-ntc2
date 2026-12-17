@@ -54,7 +54,6 @@ export function GroupLeaderModule({
     "WED",
     "THU",
     "FRI",
-    "SAT",
   ]);
   const [isActive, setIsActive] = useState(true);
 
@@ -96,7 +95,7 @@ export function GroupLeaderModule({
     setAreaId(masterData.areas[0]?.areaId || "");
     setShiftId(masterData.shifts[0]?.shiftId || "");
     setEmail("");
-    setReqDays(["MON", "TUE", "WED", "THU", "FRI", "SAT"]);
+    setReqDays(["MON", "TUE", "WED", "THU", "FRI"]);
     setIsActive(true);
     setModalOpen(true);
   };
@@ -112,7 +111,7 @@ export function GroupLeaderModule({
     setReqDays(
       gl.requiredDays
         ? gl.requiredDays.split(",").filter(Boolean)
-        : ["MON", "TUE", "WED", "THU", "FRI", "SAT"]
+        : ["MON", "TUE", "WED", "THU", "FRI"]
     );
     setIsActive(gl.isActive);
     setModalOpen(true);

@@ -10,7 +10,6 @@ import {
   CalendarOff,
   CheckCheck,
   ChevronDown,
-  Clock,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -101,8 +100,7 @@ export const SETTINGS_SUB_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: "gl", label: "Group Leader", icon: Users },
-  { id: "shifts", label: "Deadline & Shift", icon: Clock },
-  { id: "holidays", label: "Kalender Libur & Jadwal", icon: CalendarOff },
+  { id: "holidays", label: "Kalender Kerja & Libur", icon: CalendarOff },
   { id: "org", label: "Department & Area", icon: Building2 },
   { id: "audit", label: "Audit Logs", icon: ShieldAlert },
 ];

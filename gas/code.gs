@@ -85,6 +85,49 @@ var COL_AUDIT = {
 
 var REQ_SS_CACHE_ = null;
 var REQ_ROWS_CACHE_ = {};
+var REQ_5DAY_MIGRATED_ = false;
+
+function ensureFiveDayWorkweekMigration_() {
+  if (REQ_5DAY_MIGRATED_) return;
+  REQ_5DAY_MIGRATED_ = true;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (props.getProperty('PRMS_MIGRATED_5DAY_V1') === '1') return;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return;
+    try {
+      if (props.getProperty('PRMS_MIGRATED_5DAY_V1') === '1') return;
+      var ss = getSpreadsheet_();
+      var glSheet = ss.getSheetByName('GroupLeaders');
+      if (glSheet && glSheet.getLastRow() > 1) {
+        var lastRow = glSheet.getLastRow();
+        var range = glSheet.getRange(2, COL_GL.REQUIRED_DAYS + 1, lastRow - 1, 1);
+        var vals = range.getDisplayValues();
+        var changed = false;
+        var out = [];
+        for (var i = 0; i < vals.length; i++) {
+          var cur = String(vals[i][0] || '').trim().toUpperCase();
+          if (cur === 'MON,TUE,WED,THU,FRI,SAT' || cur === '') {
+            out.push(['MON,TUE,WED,THU,FRI']);
+            changed = true;
+          } else {
+            out.push([vals[i][0]]);
+          }
+        }
+        if (changed) {
+          range.setNumberFormat('@');
+          range.setValues(out);
+          SpreadsheetApp.flush();
+          delete REQ_ROWS_CACHE_['GroupLeaders'];
+          bumpDataVersion_();
+        }
+      }
+      props.setProperty('PRMS_MIGRATED_5DAY_V1', '1');
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (e) {}
+}
 
 function getDataVersion_() {
   try {
@@ -107,8 +150,8 @@ function bumpDataVersion_() {
 
 function getServerCached_(key) {
   try {
-    var fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     var raw = CacheService.getScriptCache().get(fullKey);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
@@ -120,8 +163,8 @@ function setServerCached_(key, obj, ttlSec) {
   try {
     var json = JSON.stringify(obj);
     if (!json || json.length > 90000) return;
-    var fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + key;
-    if (fullKey.length > 240) fullKey = 'PRMS_V5_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
+    var fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + key;
+    if (fullKey.length > 240) fullKey = 'PRMS_V6_' + getDataVersion_() + '_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key));
     CacheService.getScriptCache().put(fullKey, json, ttlSec || 120);
   } catch (e) {}
 }
@@ -741,6 +784,7 @@ function handleGetDashboardData_(payload, actor) {
 
   var holidayMap = buildHolidayMap_(schedules);
   var customSchedMap = buildCustomScheduleMap_(schedules);
+  var globalWorkMap = buildGlobalWorkdayMap_(schedules);
 
   var statusRows = [];
   var uploadedCount = 0;
@@ -750,7 +794,7 @@ function handleGetDashboardData_(payload, actor) {
 
   for (var gIdx = 0; gIdx < visibleGLs.length; gIdx++) {
     var gl = visibleGLs[gIdx];
-    var isWorking = isWorkingDayForGL_(targetDate, gl, holidayMap, customSchedMap);
+    var isWorking = isWorkingDayForGL_(targetDate, gl, holidayMap, customSchedMap, globalWorkMap);
     var glReps = reportsOnDate[gl.glId] || [];
     var dept = deptMap[gl.departmentId];
     var area = areaMap[gl.areaId];
@@ -783,14 +827,6 @@ function handleGetDashboardData_(payload, actor) {
       indicator = 'RED';
       pendingCount++;
       requiredTodayCount++;
-
-      // Otomatis picu notifikasi jika tanggal hari ini dan sudah melewati deadline shift
-      if (targetDate === todayStr && shift) {
-        var effDeadline = getEffectiveDeadline_(targetDate, gl.glId, shift, customSchedMap);
-        if (isPastTime_(nowTimeStr, effDeadline)) {
-          ensurePendingNotification_(gl, shift, targetDate, effDeadline);
-        }
-      }
     }
 
     statusRows.push({
@@ -1229,14 +1265,15 @@ function handleGetMonitoringData_(payload, actor) {
   var shiftMap = indexBy_(shifts, 'shiftId');
   var holidayMap = buildHolidayMap_(schedules);
   var customSchedMap = buildCustomScheduleMap_(schedules);
+  var globalWorkMap = buildGlobalWorkdayMap_(schedules);
 
   // Hitung indikator kalender untuk bulan yang dipilih
-  var calendarSummary = buildMonthCalendarIndicators_(monthPrefix, gls, reports, holidayMap);
+  var calendarSummary = buildMonthCalendarIndicators_(monthPrefix, gls, reports, holidayMap, globalWorkMap);
 
   var rows = [];
   for (var i = 0; i < gls.length; i++) {
     var gl = gls[i];
-    var isWorking = isWorkingDayForGL_(targetDate, gl, holidayMap, customSchedMap);
+    var isWorking = isWorkingDayForGL_(targetDate, gl, holidayMap, customSchedMap, globalWorkMap);
     var glReps = reports.filter(function(r) {
       return r.glId === gl.glId && r.reportDate === targetDate;
     });
@@ -1676,6 +1713,7 @@ function handleGetComplianceAnalytics_(payload, actor) {
 function computeComplianceRange_(startDate, endDate, gls, reports, schedules, shifts) {
   var holidayMap = buildHolidayMap_(schedules);
   var customSchedMap = buildCustomScheduleMap_(schedules);
+  var globalWorkMap = buildGlobalWorkdayMap_(schedules);
   var dates = enumerateDates_(startDate, endDate);
 
   // Kumpulkan tanggal upload per GL (hanya laporan dengan photoCount > 0)
@@ -1706,7 +1744,7 @@ function computeComplianceRange_(startDate, endDate, gls, reports, schedules, sh
 
     for (var dIdx = 0; dIdx < dates.length; dIdx++) {
       var dStr = dates[dIdx];
-      var isReq = isWorkingDayForGL_(dStr, gl, holidayMap, customSchedMap);
+      var isReq = isWorkingDayForGL_(dStr, gl, holidayMap, customSchedMap, globalWorkMap);
       if (isReq) {
         reqCount++;
         if (glDates[dStr]) {
@@ -1810,7 +1848,7 @@ function handleCrudGroupLeader_(payload, actor) {
 
       var newGlId = nextSequentialId_(rows, COL_GL.GL_ID, 'GL-', 3);
       var glCode = sanitizeFolderCode_(newGlId, fullName);
-      var reqDays = String(d.requiredDays || 'MON,TUE,WED,THU,FRI,SAT');
+      var reqDays = String(d.requiredDays || 'MON,TUE,WED,THU,FRI');
       var emailVal = String(d.email || '').trim().toLowerCase();
       var nowStr = nowDateTimeStr_();
 
@@ -2026,7 +2064,7 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
           cur[COL_GL.AREA_ID] || defAreaId,
           rec.shiftId,
           cur[COL_GL.EMAIL] || '',
-          cur[COL_GL.REQUIRED_DAYS] || 'MON,TUE,WED,THU,FRI,SAT',
+          cur[COL_GL.REQUIRED_DAYS] || 'MON,TUE,WED,THU,FRI',
           cur[COL_GL.IS_ACTIVE] || 'TRUE',
           cur[COL_GL.CREATED_AT] || nowStr
         ]]);
@@ -2046,7 +2084,7 @@ function handleBulkUpsertGroupLeaders_(payload, actor) {
           defAreaId,
           rec.shiftId,
           '',
-          'MON,TUE,WED,THU,FRI,SAT',
+          'MON,TUE,WED,THU,FRI',
           'TRUE',
           nowStr
         ];
@@ -2301,13 +2339,67 @@ function handleCrudSchedule_(payload, actor) {
   lock.waitLock(15000);
   try {
     rows = readRows_(sheet);
+    if (op === 'toggleDate') {
+      var tDate = sanitizeDateStr_(d.targetDate);
+      if (!tDate) return { ok: false, error: 'Tanggal kalender wajib valid (YYYY-MM-DD).' };
+
+      var tParts = tDate.split('-');
+      var tObj = new Date(Number(tParts[0]), Number(tParts[1]) - 1, Number(tParts[2]), 12, 0, 0);
+      var tDayCode = Utilities.formatDate(tObj, PRMS_TIMEZONE, 'EEE').toUpperCase();
+      var defaultWorking = (tDayCode !== 'SAT' && tDayCode !== 'SUN');
+      var wantWorking = Boolean(d.isWorkingDay);
+      var notesStr = String(d.notes || '').trim();
+
+      // Hapus seluruh override global lama untuk tanggal ini agar tidak duplikat
+      for (var rIdx = rows.length - 1; rIdx >= 0; rIdx--) {
+        if (!String(rows[rIdx][COL_SCHED.GL_ID] || '').trim() && rows[rIdx][COL_SCHED.TARGET_DATE] === tDate) {
+          sheet.deleteRow(rIdx + 2);
+        }
+      }
+
+      var isOverride = (wantWorking !== defaultWorking);
+      var createdId = '';
+      if (isOverride) {
+        var freshRows = readRows_(sheet);
+        var tToken = tDate.replace(/-/g, '');
+        createdId = nextSequentialId_(freshRows, COL_SCHED.SCHEDULE_ID, 'SCH-' + tToken + '-', 3);
+        var sType = wantWorking ? 'WORKDAY' : 'HOLIDAY';
+        sheet.appendRow([
+          createdId,
+          sType,
+          tDate,
+          '',
+          '',
+          wantWorking ? 'TRUE' : 'FALSE',
+          '',
+          notesStr
+        ]);
+      }
+
+      SpreadsheetApp.flush();
+      writeAuditLog_(
+        actor,
+        'TOGGLE_SCHEDULE',
+        'ReportSchedules',
+        createdId || tDate,
+        (wantWorking ? 'Masuk Kerja' : 'Libur') + ' pada ' + tDate + (notesStr ? ' (' + notesStr + ')' : '')
+      );
+      return {
+        ok: true,
+        targetDate: tDate,
+        isWorkingDay: wantWorking,
+        isOverride: isOverride,
+        schedules: mapSchedules_(readRows_(sheet))
+      };
+    }
+
     if (op === 'create') {
       var targetDate = sanitizeDateStr_(d.targetDate);
       if (!targetDate) return { ok: false, error: 'Tanggal jadwal wajib valid (YYYY-MM-DD).' };
       var dateToken = targetDate.replace(/-/g, '');
       var id = nextSequentialId_(rows, COL_SCHED.SCHEDULE_ID, 'SCH-' + dateToken + '-', 3);
       var schedType = String(d.scheduleType || 'HOLIDAY');
-      var isWork = schedType === 'HOLIDAY' ? 'FALSE' : (d.isWorkingDay ? 'TRUE' : 'FALSE');
+      var isWork = schedType === 'HOLIDAY' ? 'FALSE' : (schedType === 'WORKDAY' ? 'TRUE' : (d.isWorkingDay ? 'TRUE' : 'FALSE'));
       sheet.appendRow([
         id,
         schedType,
@@ -2647,6 +2739,7 @@ function computeDailySeries_(endDateStr, numDays, gls, reports, schedules, image
 
   var holidayMap = buildHolidayMap_(schedules);
   var customSchedMap = buildCustomScheduleMap_(schedules);
+  var globalWorkMap = buildGlobalWorkdayMap_(schedules);
 
   var series = [];
   for (var idx = 0; idx < dates.length; idx++) {
@@ -2665,7 +2758,7 @@ function computeDailySeries_(endDateStr, numDays, gls, reports, schedules, image
     }
 
     for (var g = 0; g < gls.length; g++) {
-      if (isWorkingDayForGL_(dStr, gls[g], holidayMap, customSchedMap)) {
+      if (isWorkingDayForGL_(dStr, gls[g], holidayMap, customSchedMap, globalWorkMap)) {
         reqGLs++;
         if (uploadedGlSet[gls[g].glId]) uploadedGLs++;
       }
@@ -2727,6 +2820,7 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
 
   var holidayMap = buildHolidayMap_(schedules);
   var customSchedMap = buildCustomScheduleMap_(schedules);
+  var globalWorkMap = buildGlobalWorkdayMap_(schedules);
   var shiftMap = indexBy_(shifts || [], 'shiftId');
 
   var dayIdMap = { MON: 'Sen', TUE: 'Sel', WED: 'Rab', THU: 'Kam', FRI: 'Jum', SAT: 'Sab', SUN: 'Min' };
@@ -2768,11 +2862,12 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
     var dParts = dStr.split('-');
     var dObj = new Date(Number(dParts[0]), Number(dParts[1]) - 1, Number(dParts[2]), 12, 0, 0);
     var dayCodeEn = Utilities.formatDate(dObj, PRMS_TIMEZONE, 'EEE').toUpperCase();
+    var isWeekend = (dayCodeEn === 'SAT' || dayCodeEn === 'SUN');
     daysMeta.push({
       d: dStr,
       num: Number(dParts[2]),
       day: dayIdMap[dayCodeEn] || dayCodeEn,
-      hol: Boolean(holidayMap[dStr]),
+      hol: Boolean(holidayMap[dStr]) || (isWeekend && !globalWorkMap[dStr]),
       fut: dStr > todayStr
     });
     dailyTotals.push({ u: 0, q: 0, m: 0, l: 0 });
@@ -2791,7 +2886,7 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
 
     for (var k = 0; k < dates.length; k++) {
       var dt = dates[k];
-      var isWork = isWorkingDayForGL_(dt, gl, holidayMap, customSchedMap);
+      var isWork = isWorkingDayForGL_(dt, gl, holidayMap, customSchedMap, globalWorkMap);
       var info = glDates[dt];
       var sCode = 'F';
       var pCount = 0;
@@ -2864,7 +2959,7 @@ function computeMonthlyUploadMatrix_(monthStr, todayStr, gls, reports, schedules
   };
 }
 
-function buildMonthCalendarIndicators_(monthPrefix, gls, reports, holidayMap) {
+function buildMonthCalendarIndicators_(monthPrefix, gls, reports, holidayMap, globalWorkMap) {
   var summary = {};
   for (var i = 0; i < reports.length; i++) {
     var rep = reports[i];
@@ -2877,38 +2972,43 @@ function buildMonthCalendarIndicators_(monthPrefix, gls, reports, holidayMap) {
     }
   }
   var out = {};
-  var keys = Object.keys(summary);
-  for (var k = 0; k < keys.length; k++) {
-    var dt = keys[k];
-    out[dt] = {
-      uploadedCount: Object.keys(summary[dt].uploadedGLs).length,
-      totalGLs: gls.length,
-      photos: summary[dt].photos,
-      isHoliday: Boolean(holidayMap[dt])
-    };
-  }
-  var holKeys = Object.keys(holidayMap);
-  for (var h = 0; h < holKeys.length; h++) {
-    if (holKeys[h].indexOf(monthPrefix) === 0 && !out[holKeys[h]]) {
-      out[holKeys[h]] = { uploadedCount: 0, totalGLs: gls.length, photos: 0, isHoliday: true };
+  var mp = monthPrefix.split('-');
+  var lastDay = new Date(Number(mp[0]), Number(mp[1]), 0, 12, 0, 0).getDate();
+  for (var d = 1; d <= lastDay; d++) {
+    var dd = (d < 10 ? '0' : '') + d;
+    var dt = monthPrefix + '-' + dd;
+    var dObj = new Date(Number(mp[0]), Number(mp[1]) - 1, d, 12, 0, 0);
+    var dayCode = Utilities.formatDate(dObj, PRMS_TIMEZONE, 'EEE').toUpperCase();
+    var isWeekend = (dayCode === 'SAT' || dayCode === 'SUN');
+    var isHol = Boolean(holidayMap[dt]) || (isWeekend && !(globalWorkMap && globalWorkMap[dt]));
+    var sInfo = summary[dt];
+    if (sInfo || isHol) {
+      out[dt] = {
+        uploadedCount: sInfo ? Object.keys(sInfo.uploadedGLs).length : 0,
+        totalGLs: gls.length,
+        photos: sInfo ? sInfo.photos : 0,
+        isHoliday: isHol
+      };
     }
   }
   return out;
 }
 
-function isWorkingDayForGL_(dateStr, gl, holidayMap, customSchedMap) {
-  // Cek override khusus untuk GL pada tanggal ini
+function isWorkingDayForGL_(dateStr, gl, holidayMap, customSchedMap, globalWorkMap) {
+  // 1. Cek override khusus untuk GL pada tanggal ini
   var specificKey = dateStr + '|' + gl.glId;
   if (customSchedMap[specificKey]) {
     return customSchedMap[specificKey].isWorkingDay;
   }
-  // Cek libur nasional / global
+  // 2. Cek override global Libur (Libur nasional / pabrik)
   if (holidayMap[dateStr]) return false;
+  // 3. Cek override global Masuk Kerja (Sabtu/Minggu masuk kerja/lembur)
+  if (globalWorkMap && globalWorkMap[dateStr]) return true;
 
   var parts = dateStr.split('-');
   var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0);
   var dayCode = Utilities.formatDate(d, PRMS_TIMEZONE, 'EEE').toUpperCase();
-  var reqList = String(gl.requiredDays || 'MON,TUE,WED,THU,FRI,SAT').split(',');
+  var reqList = String(gl.requiredDays || 'MON,TUE,WED,THU,FRI').split(',');
   return reqList.indexOf(dayCode) !== -1;
 }
 
@@ -2930,7 +3030,18 @@ function buildHolidayMap_(schedules) {
   var map = {};
   for (var i = 0; i < schedules.length; i++) {
     var s = schedules[i];
-    if (s.scheduleType === 'HOLIDAY' && !s.isWorkingDay) {
+    if (!s.glId && !s.isWorkingDay) {
+      map[s.targetDate] = s;
+    }
+  }
+  return map;
+}
+
+function buildGlobalWorkdayMap_(schedules) {
+  var map = {};
+  for (var i = 0; i < schedules.length; i++) {
+    var s = schedules[i];
+    if (!s.glId && s.isWorkingDay) {
       map[s.targetDate] = s;
     }
   }
@@ -3001,6 +3112,9 @@ function getSpreadsheet_() {
 }
 
 function readRowsByName_(sheetName) {
+  if (sheetName === 'GroupLeaders') {
+    ensureFiveDayWorkweekMigration_();
+  }
   if (REQ_ROWS_CACHE_[sheetName]) return REQ_ROWS_CACHE_[sheetName];
   var sheet = getSpreadsheet_().getSheetByName(sheetName);
   if (!sheet) return [];

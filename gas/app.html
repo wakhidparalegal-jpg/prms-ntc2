@@ -10,7 +10,7 @@
     glId: ''
   };
 
-  var STORAGE_PREFIX = 'prms_swr_v5_';
+  var STORAGE_PREFIX = 'prms_swr_v6_';
   var IMG_CACHE_NAME = 'prms-img-v2';
   var MAX_IMAGE_BYTES = 1 * 1024 * 1024;
   var STALE_MS = 30000;
@@ -31,6 +31,7 @@
     compState: { month: '', deptId: '', areaId: '' },
     settingsTab: 'group-leaders',
     settingsMenuOpen: false,
+    holidayCalMonth: '',
     glExcelPreview: null,
     uploadQueue: [],
     bgUploadActive: false,
@@ -53,8 +54,7 @@
       icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z',
       children: [
         { id: 'group-leaders', label: 'Group Leader' },
-        { id: 'shifts', label: 'Deadline & Shift' },
-        { id: 'holidays', label: 'Kalender Libur & Jadwal' },
+        { id: 'holidays', label: 'Kalender Kerja & Libur' },
         { id: 'org', label: 'Department & Area' },
         { id: 'audit', label: 'Audit Logs' }
       ]
@@ -2130,7 +2130,7 @@
 
   function openGLForm(gl) {
     var days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-    var curDays = gl && gl.requiredDays ? gl.requiredDays.split(',') : ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    var curDays = gl && gl.requiredDays ? gl.requiredDays.split(',') : ['MON', 'TUE', 'WED', 'THU', 'FRI'];
     var body = '<form id="gl-form" class="space-y-4">' +
       '<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">' +
       '<div><label class="mb-1 block text-xs text-slate-300">NIK (5 Digit) *</label><input id="glf-emp" value="' + esc(gl ? normalizeNikClient(gl.employeeId) : '') + '" placeholder="Contoh: 00544" class="mes-input" required /></div>' +
@@ -2465,14 +2465,17 @@
   }
 
   // ============================================================================
-  // MODUL 8: SETTINGS (GROUP LEADER, SHIFT DEADLINE, KALENDER LIBUR, DEPT/AREA, AUDIT)
+  // MODUL 8: SETTINGS (GROUP LEADER, KALENDER KERJA, DEPT/AREA, AUDIT)
   // ============================================================================
   function renderSettingsModule() {
     var st = STATE.settingsTab || 'group-leaders';
+    if (st === 'shifts') {
+      st = 'group-leaders';
+      STATE.settingsTab = 'group-leaders';
+    }
     var tabs = [
       { id: 'group-leaders', label: 'Group Leader' },
-      { id: 'shifts', label: 'Deadline & Shift' },
-      { id: 'holidays', label: 'Kalender Libur & Jadwal' },
+      { id: 'holidays', label: 'Kalender Kerja & Libur' },
       { id: 'org', label: 'Department & Area' },
       { id: 'audit', label: 'Audit Logs' }
     ];
@@ -2493,7 +2496,6 @@
 
     var body = document.getElementById('settings-body');
     if (st === 'group-leaders') drawSettingsGroupLeaders(body);
-    else if (st === 'shifts') drawSettingsShifts(body);
     else if (st === 'holidays') drawSettingsHolidays(body);
     else if (st === 'org') drawSettingsOrg(body);
     else if (st === 'audit') drawSettingsAudit(body);
@@ -2681,7 +2683,7 @@
                   areaId: 'AREA-01',
                   shiftId: r.shiftObj.shiftId,
                   email: '',
-                  requiredDays: 'MON,TUE,WED,THU,FRI,SAT',
+                  requiredDays: 'MON,TUE,WED,THU,FRI',
                   isActive: true
                 });
               } else if (r.action === 'UBAH') {
@@ -2903,7 +2905,7 @@
         areaId: gl ? gl.areaId : defArea,
         shiftId: document.getElementById('sglf-shift').value,
         email: gl ? gl.email : '',
-        requiredDays: gl ? gl.requiredDays : 'MON,TUE,WED,THU,FRI,SAT',
+        requiredDays: gl ? gl.requiredDays : 'MON,TUE,WED,THU,FRI',
         isActive: gl ? gl.isActive : true
       };
       closeModal();
@@ -2919,85 +2921,266 @@
     };
   }
 
-  function drawSettingsShifts(body) {
-    var activeShifts = STATE.master.shifts.filter(function(s) { return s.isActive; });
-    var html = '<div class="mes-card p-5"><h3 class="mb-4 font-display text-base font-semibold text-white">Pengaturan Jam Kerja &amp; Batas Waktu Upload Shift</h3>' +
-      '<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">';
-    activeShifts.forEach(function(s) {
-      html += '<form data-shift-form="' + esc(s.shiftId) + '" class="space-y-3 rounded-xl border border-[#1e2d4a] bg-[#0d1322] p-4">' +
-        '<div class="flex justify-between"><strong class="text-white">' + esc(s.shiftName) + '</strong><span class="text-xs text-blue-400">' + esc(s.shiftId) + '</span></div>' +
-        '<div class="grid grid-cols-2 gap-2">' +
-        '<div><label class="text-[11px] text-slate-400">Mulai</label><input name="startTime" type="time" value="' + esc(s.startTime) + '" class="mes-input py-1.5 text-xs" /></div>' +
-        '<div><label class="text-[11px] text-slate-400">Selesai</label><input name="endTime" type="time" value="' + esc(s.endTime) + '" class="mes-input py-1.5 text-xs" /></div>' +
-        '<div><label class="text-[11px] text-slate-400">Deadline</label><input name="deadlineTime" type="time" value="' + esc(s.deadlineTime) + '" class="mes-input py-1.5 text-xs" /></div>' +
-        '<div><label class="text-[11px] text-slate-400">Grace (Menit)</label><input name="graceMinutes" type="number" min="0" max="180" value="' + s.graceMinutes + '" class="mes-input py-1.5 text-xs" /></div>' +
-        '</div><button type="submit" class="mes-btn mes-btn-primary w-full py-2 text-xs">Simpan ' + esc(s.shiftName) + '</button></form>';
-    });
-    html += '</div></div>';
-    body.innerHTML = html;
-
-    body.querySelectorAll('[data-shift-form]').forEach(function(form) {
-      form.onsubmit = function(e) {
-        e.preventDefault();
-        var shiftId = form.getAttribute('data-shift-form');
-        var sPayload = {
-          shiftId: shiftId,
-          startTime: form.startTime.value,
-          endTime: form.endTime.value,
-          deadlineTime: form.deadlineTime.value,
-          graceMinutes: Number(form.graceMinutes.value || 0),
-          isActive: true
-        };
-        commitOptimisticMaster(function(m) {
-          m.shifts = m.shifts.map(function(s) {
-            return s.shiftId === shiftId ? Object.assign({}, s, sPayload) : s;
-          });
-        }, 'updateShift', sPayload, 'Shift Disimpan', 'Batas waktu shift diperbarui.');
-      };
-    });
-  }
-
   function drawSettingsHolidays(body) {
-    var html = '<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">' +
-      '<form id="sched-form" class="mes-card space-y-3 p-5"><h3 class="font-display text-sm font-semibold text-white">Tambah Hari Libur / Jadwal Khusus</h3>' +
-      '<div><label class="mb-1 block text-xs text-slate-300">Tipe</label><select id="sf-type" class="mes-input text-xs"><option value="HOLIDAY">Hari Libur Nasional / Pabrik</option><option value="CUSTOM">Jadwal Khusus GL</option></select></div>' +
-      '<div><label class="mb-1 block text-xs text-slate-300">Tanggal *</label><input id="sf-date" type="date" value="' + esc(STATE.master.today) + '" class="mes-input text-xs" required /></div>' +
-      '<div id="sf-gl-box" class="hidden-view space-y-2"><label class="block text-xs text-slate-300">Group Leader</label><select id="sf-gl" class="mes-input text-xs">' +
-      STATE.master.groupLeaders.map(function(g) { return '<option value="' + esc(g.glId) + '">' + esc(g.fullName) + '</option>'; }).join('') +
-      '</select><label class="flex items-center gap-2 text-xs text-slate-300"><input id="sf-work" type="checkbox" /> Wajib Upload (Lembur)</label></div>' +
-      '<div><label class="mb-1 block text-xs text-slate-300">Keterangan</label><input id="sf-notes" type="text" placeholder="Contoh: Hari Raya Natal" class="mes-input text-xs" /></div>' +
-      '<button id="sf-save" type="submit" class="mes-btn mes-btn-primary w-full py-2 text-xs">+ Tambah ke Kalender</button></form>' +
-      '<div class="mes-card p-5 lg:col-span-2"><h3 class="mb-3 font-display text-sm font-semibold text-white">Daftar Hari Libur &amp; Override</h3>' +
-      '<div class="mes-table-wrap"><table class="mes-table"><thead><tr><th>Tanggal</th><th>Tipe</th><th>GL</th><th>Status</th><th>Keterangan</th><th class="text-right">Aksi</th></tr></thead><tbody id="sched-tbody">' +
-      (STATE.master.schedules.length ? STATE.master.schedules.map(function(s) {
-        return '<tr><td class="font-semibold text-white">' + esc(s.targetDate) + '</td><td>' + esc(s.scheduleType) + '</td><td>' + esc(s.glId || 'Semua GL') + '</td>' +
-          '<td>' + (s.isWorkingDay ? 'Wajib Upload' : 'Libur') + '</td><td>' + esc(s.notes || '-') + '</td>' +
-          '<td class="text-right"><button type="button" data-del-sched="' + esc(s.scheduleId) + '" class="mes-btn mes-btn-danger py-1 px-2 text-xs">Hapus</button></td></tr>';
-      }).join('') : '<tr><td colspan="6" class="py-8 text-center text-slate-400">Belum ada jadwal libur/khusus.</td></tr>') +
-      '</tbody></table></div></div></div>';
+    var todayStr = (STATE.master && STATE.master.today) ? STATE.master.today : '';
+    var defMonth = todayStr ? todayStr.substring(0, 7) : '2026-12';
+    if (!STATE.holidayCalMonth || !/^\d{4}-\d{2}$/.test(STATE.holidayCalMonth)) {
+      STATE.holidayCalMonth = defMonth;
+    }
+    var monthStr = STATE.holidayCalMonth;
+    var parts = monthStr.split('-');
+    var yr = Number(parts[0]);
+    var mo = Number(parts[1]); // 1..12
+    var monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    var monthLabel = (monthNames[mo - 1] || monthStr) + ' ' + yr;
+
+    var schedules = STATE.master.schedules || [];
+    var globalMap = {};
+    var customList = [];
+    schedules.forEach(function(s) {
+      if (!s.glId) {
+        globalMap[s.targetDate] = s;
+      } else {
+        customList.push(s);
+      }
+    });
+
+    var glNameMap = {};
+    (STATE.master.groupLeaders || []).forEach(function(g) { glNameMap[g.glId] = g.fullName; });
+
+    var firstJsDay = new Date(yr, mo - 1, 1, 12, 0, 0).getDay(); // 0=Sun..6=Sat
+    var firstOffset = (firstJsDay + 6) % 7; // Senin=0 .. Minggu=6
+    var daysInMonth = new Date(yr, mo, 0, 12, 0, 0).getDate();
+
+    var workCount = 0;
+    var holCount = 0;
+    var overrideCount = 0;
+    var monthOverrides = [];
+
+    var gridCellsHtml = '';
+    for (var b = 0; b < firstOffset; b++) {
+      gridCellsHtml += '<div class="min-h-[68px] rounded-xl border border-transparent bg-[#090e1a]/40"></div>';
+    }
+
+    for (var d = 1; d <= daysInMonth; d++) {
+      var dd = (d < 10 ? '0' : '') + d;
+      var dStr = monthStr + '-' + dd;
+      var jsDay = new Date(yr, mo - 1, d, 12, 0, 0).getDay();
+      var defaultWorking = (jsDay !== 0 && jsDay !== 6);
+      var ov = globalMap[dStr];
+      var isWorking = ov ? Boolean(ov.isWorkingDay) : defaultWorking;
+      var isOverride = Boolean(ov) && (isWorking !== defaultWorking);
+      var isToday = dStr === todayStr;
+
+      if (isWorking) workCount++; else holCount++;
+      if (isOverride) {
+        overrideCount++;
+        monthOverrides.push({
+          date: dStr,
+          dayNum: d,
+          isWorking: isWorking,
+          defaultWorking: defaultWorking,
+          notes: ov && ov.notes ? ov.notes : '',
+          scheduleId: ov ? ov.scheduleId : ''
+        });
+      }
+
+      var cardCls = isWorking
+        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-100 hover:border-emerald-400 hover:bg-emerald-500/25'
+        : 'border-red-500/30 bg-slate-900/90 text-slate-300 hover:border-amber-400/70 hover:bg-slate-800';
+      if (isToday) cardCls += ' ring-2 ring-blue-400';
+
+      var statusTag = isWorking
+        ? '<span class="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">Masuk</span>'
+        : '<span class="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-300">Libur</span>';
+
+      var ovBadge = isOverride
+        ? '<span class="h-1.5 w-1.5 rounded-full bg-amber-400" title="Diubah manual dari aturan default"></span>'
+        : '';
+
+      var noteLine = (ov && ov.notes)
+        ? '<span class="mt-0.5 w-full truncate text-[9px] text-amber-300" title="' + esc(ov.notes) + '">' + esc(ov.notes) + '</span>'
+        : (isOverride ? '<span class="mt-0.5 text-[9px] text-amber-300">Diubah</span>' : '');
+
+      gridCellsHtml += '<button type="button" data-hk-date="' + dStr + '" data-hk-next="' + (isWorking ? '0' : '1') + '" ' +
+        'title="Klik untuk ubah ke ' + (isWorking ? 'Libur' : 'Masuk Kerja') + '" ' +
+        'class="flex min-h-[68px] flex-col items-start justify-between rounded-xl border p-2 text-left transition ' + cardCls + '">' +
+        '<div class="flex w-full items-center justify-between gap-1"><span class="text-sm font-bold text-white">' + d + '</span>' + ovBadge + '</div>' +
+        '<div class="mt-1 flex w-full flex-col items-start">' + statusTag + noteLine + '</div>' +
+        '</button>';
+    }
+
+    var ovListHtml = monthOverrides.length
+      ? monthOverrides.map(function(o) {
+          return '<div class="flex items-center justify-between gap-2 rounded-lg border border-[#1e2d4a] bg-[#0d1322] px-3 py-2 text-xs">' +
+            '<div class="min-w-0">' +
+            '<div class="flex items-center gap-2"><span class="font-semibold text-white">' + esc(o.date) + '</span>' +
+            (o.isWorking
+              ? '<span class="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">Masuk Kerja</span>'
+              : '<span class="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-300">Libur</span>') +
+            '</div>' +
+            (o.notes ? '<p class="mt-0.5 truncate text-[11px] text-slate-400">' + esc(o.notes) + '</p>' : '') +
+            '</div>' +
+            '<button type="button" data-hk-reset="' + esc(o.date) + '" data-hk-def="' + (o.defaultWorking ? '1' : '0') + '" class="mes-btn mes-btn-secondary shrink-0 py-1 px-2 text-[11px]">Reset</button>' +
+            '</div>';
+        }).join('')
+      : '<p class="rounded-lg border border-dashed border-[#1e2d4a] p-4 text-center text-xs text-slate-400">Belum ada perubahan manual di bulan ini. Semua tanggal mengikuti aturan bawaan (Senin–Jumat Masuk, Sabtu–Minggu Libur).</p>';
+
+    var customTableHtml = customList.length
+      ? customList.map(function(s) {
+          return '<tr><td class="font-semibold text-white">' + esc(s.targetDate) + '</td><td>' + esc(glNameMap[s.glId] || s.glId) + '</td>' +
+            '<td>' + (s.isWorkingDay ? '<span class="text-emerald-400">Wajib Upload</span>' : '<span class="text-red-300">Libur / Izin</span>') + '</td>' +
+            '<td>' + esc(s.notes || '-') + '</td>' +
+            '<td class="text-right"><button type="button" data-del-sched="' + esc(s.scheduleId) + '" class="mes-btn mes-btn-danger py-1 px-2 text-xs">Hapus</button></td></tr>';
+        }).join('')
+      : '<tr><td colspan="5" class="py-5 text-center text-xs text-slate-400">Belum ada jadwal khusus per Group Leader.</td></tr>';
+
+    var html = '<div class="space-y-6">' +
+      '<div class="grid grid-cols-1 gap-6 xl:grid-cols-3">' +
+      '<div class="mes-card space-y-4 p-5 xl:col-span-2">' +
+      '<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#1e2d4a] pb-4">' +
+      '<div><h3 class="font-display text-base font-semibold text-white">Kalender Kerja &amp; Libur &mdash; ' + esc(monthLabel) + '</h3>' +
+      '<p class="mt-0.5 text-xs text-slate-400">Default: <strong>Senin–Jumat Masuk Kerja</strong>, <strong>Sabtu &amp; Minggu Libur</strong>. Klik tanggal mana saja untuk langsung menukar status <strong>Masuk &harr; Libur</strong>.</p></div>' +
+      '<div class="flex items-center gap-1.5">' +
+      '<button type="button" id="hk-prev" class="mes-btn mes-btn-secondary py-1.5 px-2.5 text-xs" title="Bulan Sebelumnya">&lsaquo;</button>' +
+      '<input id="hk-month" type="month" value="' + esc(monthStr) + '" class="mes-input w-auto py-1.5 text-xs" />' +
+      '<button type="button" id="hk-next" class="mes-btn mes-btn-secondary py-1.5 px-2.5 text-xs" title="Bulan Berikutnya">&rsaquo;</button>' +
+      '<button type="button" id="hk-today" class="mes-btn mes-btn-secondary py-1.5 px-2.5 text-xs">Bulan Ini</button>' +
+      '</div></div>' +
+      '<div class="flex flex-wrap items-center justify-between gap-3">' +
+      '<div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">' +
+      '<span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-emerald-500/50 bg-emerald-500/25"></span>Masuk Kerja</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-red-500/40 bg-slate-900"></span>Libur</span>' +
+      '<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-amber-400"></span>Diubah Manual</span>' +
+      '</div>' +
+      '<input id="hk-note" type="text" placeholder="Catatan opsional sebelum klik tanggal (mis. Libur Natal / Lembur Sabtu)" class="mes-input py-1.5 text-xs sm:max-w-xs" />' +
+      '</div>' +
+      '<div class="grid grid-cols-7 gap-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">' +
+      '<span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span class="text-red-300/80">Sab</span><span class="text-red-300/80">Min</span>' +
+      '</div>' +
+      '<div id="hk-grid" class="grid grid-cols-7 gap-2">' + gridCellsHtml + '</div>' +
+      '</div>' +
+      '<div class="space-y-4">' +
+      '<div class="mes-card space-y-3 p-5">' +
+      '<h4 class="font-display text-sm font-semibold text-white">Ringkasan ' + esc(monthLabel) + '</h4>' +
+      '<div class="grid grid-cols-3 gap-2 text-center">' +
+      '<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5"><p class="text-[10px] uppercase text-emerald-300">Masuk</p><p class="mt-0.5 text-lg font-bold text-white">' + workCount + '</p></div>' +
+      '<div class="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5"><p class="text-[10px] uppercase text-red-300">Libur</p><p class="mt-0.5 text-lg font-bold text-white">' + holCount + '</p></div>' +
+      '<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5"><p class="text-[10px] uppercase text-amber-300">Diubah</p><p class="mt-0.5 text-lg font-bold text-white">' + overrideCount + '</p></div>' +
+      '</div></div>' +
+      '<div class="mes-card space-y-3 p-5">' +
+      '<h4 class="font-display text-sm font-semibold text-white">Daftar Perubahan Bulan Ini</h4>' +
+      '<div id="hk-ov-list" class="max-h-80 space-y-2 overflow-y-auto pr-1">' + ovListHtml + '</div>' +
+      '</div></div></div>' +
+      '<details class="mes-card p-5">' +
+      '<summary class="cursor-pointer font-display text-sm font-semibold text-white">Jadwal Khusus per Group Leader (Opsional &mdash; Izin / Lembur Individu)</summary>' +
+      '<div class="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-3">' +
+      '<form id="sched-form" class="space-y-3 rounded-xl border border-[#1e2d4a] bg-[#0d1322] p-4">' +
+      '<div><label class="mb-1 block text-xs text-slate-300">Tanggal *</label><input id="sf-date" type="date" value="' + esc(todayStr) + '" class="mes-input text-xs" required /></div>' +
+      '<div><label class="mb-1 block text-xs text-slate-300">Group Leader *</label><select id="sf-gl" class="mes-input text-xs" required>' +
+      (STATE.master.groupLeaders || []).map(function(g) { return '<option value="' + esc(g.glId) + '">' + esc(g.fullName) + '</option>'; }).join('') +
+      '</select></div>' +
+      '<label class="flex items-center gap-2 text-xs text-slate-300"><input id="sf-work" type="checkbox" /> Wajib Upload (Masuk Kerja / Lembur)</label>' +
+      '<div><label class="mb-1 block text-xs text-slate-300">Keterangan</label><input id="sf-notes" type="text" placeholder="Contoh: Lembur / Cuti" class="mes-input text-xs" /></div>' +
+      '<button id="sf-save" type="submit" class="mes-btn mes-btn-primary w-full py-2 text-xs">+ Simpan Jadwal Khusus GL</button></form>' +
+      '<div class="lg:col-span-2"><div class="mes-table-wrap"><table class="mes-table"><thead><tr><th>Tanggal</th><th>GL</th><th>Status</th><th>Keterangan</th><th class="text-right">Aksi</th></tr></thead><tbody id="sched-tbody">' +
+      customTableHtml +
+      '</tbody></table></div></div></div></details></div>';
+
     body.innerHTML = html;
 
-    document.getElementById('sf-type').onchange = function(e) {
-      document.getElementById('sf-gl-box').classList.toggle('hidden-view', e.target.value !== 'CUSTOM');
+    function shiftCalendarMonth(delta) {
+      var ny = yr;
+      var nm = mo + delta;
+      if (nm < 1) { nm = 12; ny--; }
+      if (nm > 12) { nm = 1; ny++; }
+      STATE.holidayCalMonth = ny + '-' + (nm < 10 ? '0' : '') + nm;
+      drawSettingsHolidays(body);
+    }
+
+    function applyToggleDate(targetDate, nextWorking, noteText) {
+      var tParts = targetDate.split('-');
+      var jsDay = new Date(Number(tParts[0]), Number(tParts[1]) - 1, Number(tParts[2]), 12, 0, 0).getDay();
+      var defaultWorking = (jsDay !== 0 && jsDay !== 6);
+      var uid = STATE.user ? STATE.user.userId : 'PUBLIC-GL';
+
+      commitOptimisticMaster(function(m) {
+        m.schedules = (m.schedules || []).filter(function(s) {
+          return !(!s.glId && s.targetDate === targetDate);
+        });
+        if (nextWorking !== defaultWorking) {
+          m.schedules.push({
+            scheduleId: 'TEMP-' + Date.now(),
+            scheduleType: nextWorking ? 'WORKDAY' : 'HOLIDAY',
+            targetDate: targetDate,
+            glId: '',
+            shiftId: '',
+            isWorkingDay: nextWorking,
+            customDeadline: '',
+            notes: noteText || ''
+          });
+        }
+      }, 'crudSchedule', {
+        op: 'toggleDate',
+        data: { targetDate: targetDate, isWorkingDay: nextWorking, notes: noteText || '' }
+      }, targetDate + ' → ' + (nextWorking ? 'Masuk Kerja' : 'Libur'), noteText || 'Kalender kerja diperbarui.', function(res) {
+        if (res && Array.isArray(res.schedules) && STATE.master) {
+          STATE.master.schedules = res.schedules;
+          setCachedEntry('master:' + uid, STATE.master);
+        }
+      });
+    }
+
+    document.getElementById('hk-prev').onclick = function() { shiftCalendarMonth(-1); };
+    document.getElementById('hk-next').onclick = function() { shiftCalendarMonth(1); };
+    document.getElementById('hk-today').onclick = function() {
+      STATE.holidayCalMonth = defMonth;
+      drawSettingsHolidays(body);
     };
+    document.getElementById('hk-month').onchange = function(e) {
+      if (e.target.value) {
+        STATE.holidayCalMonth = e.target.value;
+        drawSettingsHolidays(body);
+      }
+    };
+
+    document.getElementById('hk-grid').onclick = function(e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-hk-date]') : null;
+      if (!btn) return;
+      var targetDate = btn.getAttribute('data-hk-date');
+      var nextWorking = btn.getAttribute('data-hk-next') === '1';
+      var noteEl = document.getElementById('hk-note');
+      var noteText = noteEl ? noteEl.value.trim() : '';
+      applyToggleDate(targetDate, nextWorking, noteText);
+    };
+
+    document.getElementById('hk-ov-list').onclick = function(e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-hk-reset]') : null;
+      if (!btn) return;
+      var targetDate = btn.getAttribute('data-hk-reset');
+      var defWork = btn.getAttribute('data-hk-def') === '1';
+      applyToggleDate(targetDate, defWork, '');
+    };
+
     document.getElementById('sched-form').onsubmit = function(e) {
       e.preventDefault();
-      var t = document.getElementById('sf-type').value;
       var sData = {
-        scheduleType: t,
+        scheduleType: 'CUSTOM',
         targetDate: document.getElementById('sf-date').value,
-        glId: t === 'CUSTOM' ? document.getElementById('sf-gl').value : '',
-        isWorkingDay: t === 'CUSTOM' ? document.getElementById('sf-work').checked : false,
+        glId: document.getElementById('sf-gl').value,
+        isWorkingDay: document.getElementById('sf-work').checked,
         notes: document.getElementById('sf-notes').value.trim()
       };
       commitOptimisticMaster(function(m) {
         m.schedules.push(Object.assign({}, sData, { scheduleId: 'TEMP-' + Date.now() }));
-      }, 'crudSchedule', { op: 'create', data: sData }, 'Jadwal Ditambahkan', 'Kalender libur diperbarui.');
+      }, 'crudSchedule', { op: 'create', data: sData }, 'Jadwal Khusus Ditambahkan', 'Kalender khusus GL diperbarui.');
     };
+
     document.getElementById('sched-tbody').onclick = function(e) {
-      var sid = e.target.getAttribute('data-del-sched');
+      var btn = e.target && e.target.closest ? e.target.closest('[data-del-sched]') : null;
+      var sid = btn ? btn.getAttribute('data-del-sched') : '';
       if (!sid) return;
-      confirmDialog('Hapus Jadwal?', 'Entri kalender ini akan dihapus.', 'Hapus', true).then(function(ok) {
+      confirmDialog('Hapus Jadwal Khusus?', 'Entri jadwal khusus GL ini akan dihapus.', 'Hapus', true).then(function(ok) {
         if (!ok) return;
         commitOptimisticMaster(function(m) {
           m.schedules = m.schedules.filter(function(s) { return s.scheduleId !== sid; });

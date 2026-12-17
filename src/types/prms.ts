@@ -72,7 +72,7 @@ export interface UserAccount {
 
 export interface ReportSchedule {
   scheduleId: string;
-  scheduleType: "HOLIDAY" | "CUSTOM";
+  scheduleType: "HOLIDAY" | "WORKDAY" | "CUSTOM";
   targetDate: string;
   glId: string;
   shiftId: string;
@@ -362,7 +362,7 @@ export interface ComplianceAnalyticsData {
   }>;
 }
 
-export type SettingsTab = "gl" | "shifts" | "holidays" | "org" | "audit";
+export type SettingsTab = "gl" | "holidays" | "org" | "audit";
 
 export interface DownloadZipResponse {
   ok: boolean;

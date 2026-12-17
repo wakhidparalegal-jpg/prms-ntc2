@@ -200,9 +200,9 @@ function seedInitialMasterData_(ss) {
   }
   if (glSheet.getLastRow() <= 1) {
     glSheet.getRange(2, 1, 3, 11).setValues([
-      ['GL-001', 'EMP-001', 'GL_001_ACHMAD', 'Achmad', 'DEPT-01', 'AREA-01', 'SHF-01', 'achmad@prms.id', 'MON,TUE,WED,THU,FRI,SAT', 'TRUE', nowStr],
-      ['GL-002', 'EMP-002', 'GL_002_BUDI', 'Budi', 'DEPT-01', 'AREA-02', 'SHF-01', 'budi@prms.id', 'MON,TUE,WED,THU,FRI,SAT', 'TRUE', nowStr],
-      ['GL-003', 'EMP-003', 'GL_003_CHAIRUL', 'Chairul', 'DEPT-01', 'AREA-03', 'SHF-02', 'chairul@prms.id', 'MON,TUE,WED,THU,FRI,SAT', 'TRUE', nowStr]
+      ['GL-001', 'EMP-001', 'GL_001_ACHMAD', 'Achmad', 'DEPT-01', 'AREA-01', 'SHF-01', 'achmad@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr],
+      ['GL-002', 'EMP-002', 'GL_002_BUDI', 'Budi', 'DEPT-01', 'AREA-02', 'SHF-01', 'budi@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr],
+      ['GL-003', 'EMP-003', 'GL_003_CHAIRUL', 'Chairul', 'DEPT-01', 'AREA-03', 'SHF-02', 'chairul@prms.id', 'MON,TUE,WED,THU,FRI', 'TRUE', nowStr]
     ]);
   }
 
@@ -421,6 +421,44 @@ function migrasiFormatNik5Digit() {
   nikRange.setValues(outVals);
   SpreadsheetApp.flush();
   Logger.log('Migrasi NIK 5 digit selesai. Diperbarui: ' + updatedCount + ' baris.');
+  return { ok: true, updatedCount: updatedCount };
+}
+
+/**
+ * Jalankan fungsi ini satu kali di Google Apps Script Editor untuk menyelaraskan
+ * jadwal hari wajib seluruh Group Leader menjadi 5 hari kerja (Senin-Jumat),
+ * dengan Sabtu dan Minggu otomatis libur.
+ */
+function migrasiHariKerjaSeninJumat() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Jalankan dari Google Apps Script yang terikat ke Spreadsheet.');
+
+  var glSheet = ss.getSheetByName('GroupLeaders');
+  if (!glSheet) return { ok: false, error: 'Tab GroupLeaders tidak ditemukan.' };
+
+  var lastRow = glSheet.getLastRow();
+  if (lastRow <= 1) return { ok: true, updatedCount: 0 };
+
+  var range = glSheet.getRange(2, 9, lastRow - 1, 1);
+  var vals = range.getDisplayValues();
+  var outVals = [];
+  var updatedCount = 0;
+
+  for (var i = 0; i < vals.length; i++) {
+    var cur = String(vals[i][0] || '').trim().toUpperCase();
+    if (cur === 'MON,TUE,WED,THU,FRI,SAT' || cur === '') {
+      outVals.push(['MON,TUE,WED,THU,FRI']);
+      updatedCount++;
+    } else {
+      outVals.push([vals[i][0]]);
+    }
+  }
+
+  range.setNumberFormat('@');
+  range.setValues(outVals);
+  PropertiesService.getScriptProperties().setProperty('PRMS_MIGRATED_5DAY_V1', '1');
+  SpreadsheetApp.flush();
+  Logger.log('Migrasi hari kerja Senin-Jumat selesai. Diperbarui: ' + updatedCount + ' baris.');
   return { ok: true, updatedCount: updatedCount };
 }
 
